@@ -7,6 +7,7 @@ final class ExtensionWindowAdapter: NSObject, WKWebExtensionWindow {
     weak var model: BrowserWindowModel?
     unowned let manager: BrowserExtensionManager
     private(set) var adapters: [ExtensionTabAdapter] = []
+    private var adaptersByID: [TabID: ExtensionTabAdapter] = [:]
     private var activeID: TabID?
     private var selection: Set<TabID> = []
     var activeAdapter: ExtensionTabAdapter? { adapters.first { $0.id == model?.selectedTabID } }
@@ -18,16 +19,17 @@ final class ExtensionWindowAdapter: NSObject, WKWebExtensionWindow {
 
     func sync() {
         guard let model else { return }
+        let spaceOrder = Dictionary(uniqueKeysWithValues: model.spaces.enumerated().map { ($0.element.id, $0.offset) })
         let tabs = model.tabs.sorted { lhs, rhs in
             if lhs.spaceID != rhs.spaceID {
-                return (model.spaces.firstIndex { $0.id == lhs.spaceID } ?? 0)
-                    < (model.spaces.firstIndex { $0.id == rhs.spaceID } ?? 0)
+                return (spaceOrder[lhs.spaceID] ?? 0) < (spaceOrder[rhs.spaceID] ?? 0)
             }
             if lhs.isPinned != rhs.isPinned { return lhs.isPinned }
             return lhs.position < rhs.position
         }
         let previous = adapters
         let oldByID = Dictionary(uniqueKeysWithValues: previous.map { ($0.id, $0) })
+        let oldIndexes = Dictionary(uniqueKeysWithValues: previous.enumerated().map { ($0.element.id, $0.offset) })
         var moved: [TabID: (ExtensionWindowAdapter, Int)] = [:]
         adapters = tabs.map { tab in
             if let existing = oldByID[tab.id] { return existing }
@@ -37,11 +39,12 @@ final class ExtensionWindowAdapter: NSObject, WKWebExtensionWindow {
             }
             return ExtensionTabAdapter(tab: tab, owner: self)
         }
-        for tab in previous where !adapters.contains(where: { $0 === tab }) {
+        adaptersByID = Dictionary(uniqueKeysWithValues: adapters.map { ($0.id, $0) })
+        for tab in previous where adaptersByID[tab.id] !== tab {
             if !manager.isTransferring(tab.id) { manager.controller.didCloseTab(tab) }
         }
         for (index, tab) in adapters.enumerated() {
-            if let oldIndex = previous.firstIndex(where: { $0 === tab }) {
+            if let oldIndex = oldIndexes[tab.id], previous[oldIndex] === tab {
                 if oldIndex != index { manager.controller.didMoveTab(tab, from: oldIndex, in: self) }
                 tab.syncChanges()
             } else if let (oldWindow, oldIndex) = moved[tab.id] {
@@ -49,13 +52,23 @@ final class ExtensionWindowAdapter: NSObject, WKWebExtensionWindow {
             } else { manager.controller.didOpenTab(tab) }
         }
         if let active = activeAdapter, activeID != active.id {
-            manager.controller.didActivateTab(active, previousActiveTab: oldByID[activeID ?? active.id])
+            let previousActive = activeID.flatMap { oldByID[$0] }
+            manager.controller.didActivateTab(active, previousActiveTab: previousActive)
         }
         activeID = model.selectedTabID
         let selected = model.selectedTabIDs
-        manager.controller.didDeselectTabs(previous.filter { selection.contains($0.id) && !selected.contains($0.id) })
-        manager.controller.didSelectTabs(adapters.filter { selected.contains($0.id) && !selection.contains($0.id) })
-        selection = selected
+        if selected != selection {
+            let deselected = previous.filter { selection.contains($0.id) && !selected.contains($0.id) }
+            if !deselected.isEmpty { manager.controller.didDeselectTabs(deselected) }
+            let newlySelected = adapters.filter { selected.contains($0.id) && !selection.contains($0.id) }
+            if !newlySelected.isEmpty { manager.controller.didSelectTabs(newlySelected) }
+            selection = selected
+        }
+    }
+
+    func syncTab(_ id: TabID) {
+        if let adapter = adaptersByID[id] { adapter.syncChanges() }
+        else { sync() }
     }
 
     func tabs(for context: WKWebExtensionContext) -> [any WKWebExtensionTab] { adapters }
@@ -169,7 +182,7 @@ final class ExtensionTabAdapter: NSObject, WKWebExtensionTab {
     }
     func duplicate(using configuration: WKWebExtension.TabConfiguration, for context: WKWebExtensionContext, completionHandler: @escaping ((any WKWebExtensionTab)?, (any Error)?) -> Void) {
         guard let owner, let model = owner.model else { completionHandler(nil, CocoaError(.featureUnsupported)); return }
-        let duplicate = model.openAssistantTab(url: configuration.url ?? tab?.url ?? URL(string: "about:blank")!, inBackground: !configuration.shouldBeActive, isAICreated: false)
+        let duplicate = model.openTab(url: configuration.url ?? tab?.url ?? URL(string: "about:blank")!, inBackground: !configuration.shouldBeActive)
         model.setPinned(configuration.shouldBePinned, for: duplicate.id)
         owner.sync()
         completionHandler(owner.adapters.first { $0.id == duplicate.id }, nil)

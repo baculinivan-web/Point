@@ -21,6 +21,7 @@ cat "${WORK_DIR}/2.txt" "${WORK_DIR}/1.txt" > "${WORK_DIR}/combined.txt"
     --safari-rules-json-path "${WORK_DIR}/rules.json"
 
 cp "${WORK_DIR}/rules.json" "${FILTER_DIR}/rules.json"
+shasum -a 256 "${FILTER_DIR}/rules.json" | awk '{print $1}' > "${FILTER_DIR}/rules.sha256"
 cp "${WORK_DIR}/2.txt" "${FILTER_DIR}/base.txt"
 cp "${WORK_DIR}/1.txt" "${FILTER_DIR}/russian.txt"
 cp "${WORK_DIR}/LICENSE.txt" "${FILTER_DIR}/LICENSE.txt"

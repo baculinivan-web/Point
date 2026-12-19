@@ -13,7 +13,17 @@ public final class AdBlockController {
     public var isEnabled: Bool {
         didSet {
             defaults.set(isEnabled, forKey: Self.defaultsKey)
-            for controller in controllers.allObjects { apply(to: controller) }
+            let activeControllers = controllers.allObjects
+            if isEnabled, ruleList == nil {
+                for controller in activeControllers {
+                    Task { [weak self, weak controller] in
+                        guard let self, let controller else { return }
+                        await prepare(controller)
+                    }
+                }
+            } else {
+                for controller in activeControllers { apply(to: controller) }
+            }
         }
     }
     public private(set) var hasFailed = false
@@ -29,9 +39,18 @@ public final class AdBlockController {
         isEnabled = defaults.object(forKey: Self.defaultsKey) as? Bool ?? true
     }
 
+    /// Fast synchronous check so already-protected navigations avoid spawning an async Task.
+    func isReady(for controller: WKUserContentController) -> Bool {
+        guard isEnabled else { return true }
+        guard ruleList != nil else { return false }
+        apply(to: controller)
+        return true
+    }
+
     func register(_ controller: WKUserContentController) {
         controllers.add(controller)
         apply(to: controller)
+        guard isEnabled, ruleList == nil else { return }
         Task { [weak self, weak controller] in
             guard let self, let controller else { return }
             await prepare(controller)
@@ -41,21 +60,16 @@ public final class AdBlockController {
     /// Navigation waits here so the very first page is protected too.
     func prepare(_ controller: WKUserContentController) async {
         guard isEnabled else { return }
+        if ruleList != nil {
+            apply(to: controller)
+            return
+        }
         if compilation == nil {
+            let bundle = Self.resourceBundle()
             compilation = Task {
-                let bundle: Bundle
-                if let url = Bundle.main.resourceURL?.appending(path: "Browser_BrowserEngine.bundle"),
-                   let packaged = Bundle(url: url) {
-                    bundle = packaged
-                } else {
-                    bundle = .module
-                }
-                guard let url = bundle.url(forResource: "rules", withExtension: "json") else {
-                    throw CocoaError(.fileNoSuchFile)
-                }
-                let data = try Data(contentsOf: url)
-                let digest = SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
-                let identifier = "point.adblock.\(digest)"
+                let (identifier, rulesURL) = try await Task.detached(priority: .userInitiated) {
+                    try Self.resolveRuleMetadata(in: bundle)
+                }.value
                 guard let store = WKContentRuleListStore.default() else {
                     throw CocoaError(.fileReadUnknown)
                 }
@@ -65,17 +79,24 @@ public final class AdBlockController {
                     }
                 }
                 if let cached {
+                    Self.pruneStaleRuleLists(keeping: identifier, in: store)
                     return cached
                 }
-                return try await withCheckedThrowingContinuation { continuation in
+                let encodedRules = try await Task.detached(priority: .userInitiated) {
+                    let data = try Data(contentsOf: rulesURL)
+                    return String(decoding: data, as: UTF8.self)
+                }.value
+                let compiled: WKContentRuleList = try await withCheckedThrowingContinuation { continuation in
                     store.compileContentRuleList(
                         forIdentifier: identifier,
-                        encodedContentRuleList: String(decoding: data, as: UTF8.self)
+                        encodedContentRuleList: encodedRules
                     ) { list, error in
                         if let list { continuation.resume(returning: list) }
                         else { continuation.resume(throwing: error ?? CocoaError(.fileReadCorruptFile)) }
                     }
                 }
+                Self.pruneStaleRuleLists(keeping: identifier, in: store)
+                return compiled
             }
         }
         do {
@@ -83,8 +104,45 @@ public final class AdBlockController {
             hasFailed = false
             apply(to: controller)
         } catch {
+            compilation = nil
             hasFailed = true
         }
+    }
+
+    private static func pruneStaleRuleLists(
+        keeping currentIdentifier: String,
+        in store: WKContentRuleListStore
+    ) {
+        store.getAvailableContentRuleListIdentifiers { identifiers in
+            guard let identifiers else { return }
+            for id in identifiers where id.hasPrefix("point.adblock.") && id != currentIdentifier {
+                store.removeContentRuleList(forIdentifier: id) { _ in }
+            }
+        }
+    }
+
+    private static func resourceBundle() -> Bundle {
+        if let url = Bundle.main.resourceURL?.appending(path: "Browser_BrowserEngine.bundle"),
+           let packaged = Bundle(url: url) {
+            return packaged
+        }
+        return .module
+    }
+
+    private nonisolated static func resolveRuleMetadata(in bundle: Bundle) throws -> (String, URL) {
+        guard let rulesURL = bundle.url(forResource: "rules", withExtension: "json") else {
+            throw CocoaError(.fileNoSuchFile)
+        }
+        if let digestURL = bundle.url(forResource: "rules", withExtension: "sha256"),
+           let raw = try? String(contentsOf: digestURL, encoding: .utf8) {
+            let digest = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+            if digest.count == 64 {
+                return ("point.adblock.\(digest)", rulesURL)
+            }
+        }
+        let data = try Data(contentsOf: rulesURL)
+        let digest = SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+        return ("point.adblock.\(digest)", rulesURL)
     }
 
     private func apply(to controller: WKUserContentController) {

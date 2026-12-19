@@ -1,5 +1,4 @@
 import AppKit
-import BrowserAI
 import BrowserCore
 import BrowserEngine
 import BrowserPersistence
@@ -11,7 +10,6 @@ import WebKit
 private enum BrowserSceneID {
     static let standard = "browser-window"
     static let privateBrowsing = "private-browser-window"
-    static let aiChat = "ai-chat-window"
 }
 
 @main
@@ -45,16 +43,6 @@ struct BrowserApp: App {
         }
         .windowStyle(.hiddenTitleBar)
         .defaultSize(width: 1180, height: 760)
-
-        WindowGroup(
-            BrowserLocalization.string("ai_chat_window_title"),
-            id: BrowserSceneID.aiChat,
-            for: UUID.self
-        ) { $token in
-            AIChatWindowView(token: token)
-        }
-        .defaultSize(width: 440, height: 640)
-        .windowResizability(.contentMinSize)
     }
 }
 
@@ -65,11 +53,14 @@ private final class BrowserRuntime {
 
     private let persistenceController: BrowserPersistenceController?
     private let browsingHistoryRepository: any BrowsingHistoryRepository
+    private let sharedSitePermissionRepository = FileSitePermissionRepository()
+    private let sharedFaviconRepository = FaviconRepository(persistsToDisk: true)
     private lazy var maintenance = BrowsingDataMaintenance(
         browsingHistoryRepository: browsingHistoryRepository
     )
     private var privateDownloadManagers: [WeakDownloadManager] = []
     private var standardWindowModels: [WeakBrowserWindowModel] = []
+    private var closingSessionTasks: [UUID: Task<Void, Never>] = [:]
     private var hasClaimedOnboarding = false
 
     init() {
@@ -97,21 +88,17 @@ private final class BrowserRuntime {
                 downloadManager: privateDownloadManager,
                 faviconRepository: FaviconRepository(persistsToDisk: false),
                 isPrivate: true,
-                websiteDataStore: .nonPersistent(),
-                allowsExternalAgentAccess: false
+                websiteDataStore: .nonPersistent()
             )
         }
 
         standardWindowModels.removeAll { $0.value == nil }
         let isPrimaryWindow = standardWindowModels.isEmpty
-        let windowID = isPrimaryWindow
-            ? BrowserPersistenceController.primaryWindowID
-            : UUID()
         let sessionRepository: any SessionRepository
-        if let persistenceController {
+        if isPrimaryWindow, let persistenceController {
             sessionRepository = persistenceController.sessionRepository(
-                windowID: windowID,
-                migratesLegacySession: isPrimaryWindow
+                windowID: BrowserPersistenceController.primaryWindowID,
+                migratesLegacySession: true
             )
         } else if isPrimaryWindow {
             sessionRepository = FileSessionRepository()
@@ -123,27 +110,35 @@ private final class BrowserRuntime {
 
         let model = BrowserWindowModel(
             repository: sessionRepository,
-            sitePermissionRepository: FileSitePermissionRepository(),
+            sitePermissionRepository: sharedSitePermissionRepository,
             browsingHistoryRepository: browsingHistoryRepository,
             downloadManager: downloadManager,
+            faviconRepository: sharedFaviconRepository,
             isPrivate: false,
-            websiteDataStore: .default(),
-            allowsExternalAgentAccess: isPrimaryWindow
+            websiteDataStore: .default()
         )
         standardWindowModels.append(WeakBrowserWindowModel(model))
         return model
     }
 
     func releaseWindowModel(_ model: BrowserWindowModel) {
-        let shouldPromote = model.hasExternalAgentOwnership
-        if shouldPromote {
-            model.setExternalAgentOwnership(false)
+        let taskID = UUID()
+        closingSessionTasks[taskID] = Task { [weak self] in
+            await model.flushSession()
+            model.closeAllEngines()
+            self?.closingSessionTasks[taskID] = nil
         }
         standardWindowModels.removeAll {
             $0.value == nil || $0.value === model
         }
-        if shouldPromote {
-            standardWindowModels.first?.value?.setExternalAgentOwnership(true)
+    }
+
+    func flushSessions() async {
+        for model in standardWindowModels.compactMap(\.value) {
+            await model.flushSession()
+        }
+        for task in Array(closingSessionTasks.values) {
+            await task.value
         }
     }
 
@@ -250,16 +245,14 @@ private struct BrowserWindowScene: View {
                 model.openExtensionWindowRequest = { id in
                     openWindow(id: BrowserSceneID.standard, value: id)
                 }
-                model.openAIChatWindowRequest = { token in
-                    openWindow(id: BrowserSceneID.aiChat, value: token)
-                }
-                if !isPrivate, extensionRequestID == nil {
-                    await runtime.performMaintenanceIfNeeded()
-                    await runtime.startManualUpdateChecks()
-                }
                 await model.restoreSession()
+                if !isPrivate, extensionRequestID == nil {
+                    Task { @MainActor in
+                        await runtime.performMaintenanceIfNeeded()
+                        await runtime.startManualUpdateChecks()
+                    }
+                }
                 if let extensionRequestID { model.completeExtensionWindowRequest(extensionRequestID) }
-                model.startExternalAgentAccessIfNeeded()
                 if !isPrivate,
                    let transferredTabs = BrowserWindowTransferCenter.shared
                     .claimNextBatch() {
@@ -276,8 +269,11 @@ private struct BrowserWindowScene: View {
                 model.openExternalURL(url)
             }
             .onDisappear {
-                guard !isPrivate else { return }
-                runtime.releaseWindowModel(model)
+                if isPrivate {
+                    model.closeAllEngines()
+                } else {
+                    runtime.releaseWindowModel(model)
+                }
             }
             .onReceive(
                 NotificationCenter.default.publisher(
@@ -701,9 +697,8 @@ private final class BrowserApplicationDelegate: NSObject, NSApplicationDelegate 
 
         isTerminationReplyPending = true
         Task { @MainActor [weak self] in
+            await runtime.flushSessions()
             await runtime.downloadManager.flushHistory()
-            await AIChatStore.shared.flush()
-            await AIMemoryStore.shared.flush()
             self?.isTerminationReplyPending = false
             sender.reply(toApplicationShouldTerminate: true)
         }

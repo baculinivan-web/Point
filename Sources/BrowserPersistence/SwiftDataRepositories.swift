@@ -115,8 +115,12 @@ public actor SwiftDataSessionRepository: SessionRepository {
     public func load() async throws -> BrowserSessionSnapshot? {
         try migrateLegacyIfNeeded()
         let context = ModelContext(container)
-        let records = try context.fetch(FetchDescriptor<SessionSnapshotRecord>())
-        guard let record = records.first(where: { $0.windowID == windowID }) else {
+        let targetWindowID = windowID
+        var descriptor = FetchDescriptor<SessionSnapshotRecord>(
+            predicate: #Predicate { $0.windowID == targetWindowID }
+        )
+        descriptor.fetchLimit = 1
+        guard let record = try context.fetch(descriptor).first else {
             return nil
         }
         return try decoder.decode(BrowserSessionSnapshot.self, from: record.payload)
@@ -125,8 +129,12 @@ public actor SwiftDataSessionRepository: SessionRepository {
     public func save(_ snapshot: BrowserSessionSnapshot) async throws {
         let context = ModelContext(container)
         let data = try encoder.encode(snapshot)
-        let records = try context.fetch(FetchDescriptor<SessionSnapshotRecord>())
-        if let record = records.first(where: { $0.windowID == windowID }) {
+        let targetWindowID = windowID
+        var descriptor = FetchDescriptor<SessionSnapshotRecord>(
+            predicate: #Predicate { $0.windowID == targetWindowID }
+        )
+        descriptor.fetchLimit = 1
+        if let record = try context.fetch(descriptor).first {
             record.payload = data
             record.updatedAt = Date()
         } else {
@@ -145,8 +153,12 @@ public actor SwiftDataSessionRepository: SessionRepository {
         else { return }
 
         let context = ModelContext(container)
-        let records = try context.fetch(FetchDescriptor<SessionSnapshotRecord>())
-        guard !records.contains(where: { $0.windowID == windowID }) else { return }
+        let targetWindowID = windowID
+        var descriptor = FetchDescriptor<SessionSnapshotRecord>(
+            predicate: #Predicate { $0.windowID == targetWindowID }
+        )
+        descriptor.fetchLimit = 1
+        guard try context.fetch(descriptor).isEmpty else { return }
 
         let data = try Data(contentsOf: legacyFileURL)
         do {
@@ -237,18 +249,25 @@ public actor SwiftDataBrowsingHistoryRepository: BrowsingHistoryRepository {
         let normalizedTitle = title.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !normalizedTitle.isEmpty else { return }
         let context = ModelContext(container)
-        let records = try context.fetch(FetchDescriptor<BrowsingHistoryRecord>())
-        guard let record = records.first(where: { $0.id == id }) else { return }
+        let targetID = id
+        var descriptor = FetchDescriptor<BrowsingHistoryRecord>(
+            predicate: #Predicate { $0.id == targetID }
+        )
+        descriptor.fetchLimit = 1
+        guard let record = try context.fetch(descriptor).first,
+              record.title != normalizedTitle
+        else { return }
         record.title = normalizedTitle
         try context.save()
     }
 
     public func removeVisits(before date: Date) async throws {
         let context = ModelContext(container)
-        let records = try context.fetch(FetchDescriptor<BrowsingHistoryRecord>())
-        for record in records where record.visitedAt < date {
-            context.delete(record)
-        }
+        let cutoff = date
+        try context.delete(
+            model: BrowsingHistoryRecord.self,
+            where: #Predicate { $0.visitedAt < cutoff }
+        )
         try context.save()
     }
 

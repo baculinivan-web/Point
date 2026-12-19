@@ -65,8 +65,6 @@ public final class WebEngineSession: NSObject {
     private var pendingMainFrameNavigationWasBackForward = false
     private var lastMainFrameRequest: URLRequest?
     private var provisionalNavigationNeedsExplicitReload = false
-    private let pictureInPictureHandlerName: String
-    private let pictureInPictureHandler: VideoPictureInPictureMessageHandler
     private var videoFrames: [String: VideoFrame] = [:]
     private var automaticPictureInPictureFrameID: String?
     private var pictureInPictureRequestInFlight = false
@@ -141,34 +139,28 @@ public final class WebEngineSession: NSObject {
     ) {
         self.tabID = tabID
         self.downloadManager = downloadManager
-        let handlerName = "pointPictureInPicture_\(UUID().uuidString.replacingOccurrences(of: "-", with: ""))"
-        pictureInPictureHandlerName = handlerName
-        pictureInPictureHandler = VideoPictureInPictureMessageHandler()
         let context = initialURL.flatMap { webExtensionController?.extensionContext(for: $0) }
         extensionBaseURL = context?.baseURL
-        let configuration = context?.webViewConfiguration ?? suppliedConfiguration
-            ?? Self.makeConfiguration(websiteDataStore: websiteDataStore)
-        configuration.webExtensionController = webExtensionController
-        let contentWorld = WKContentWorld.world(name: "PointPictureInPicture")
-        configuration.userContentController.add(
-            pictureInPictureHandler,
-            contentWorld: contentWorld,
-            name: handlerName
-        )
-        configuration.userContentController.addUserScript(
-            WKUserScript(
-                source: VideoPictureInPicture.observerScript(handlerName: handlerName),
-                injectionTime: .atDocumentStart,
-                forMainFrameOnly: false,
-                in: contentWorld
-            )
-        )
-        webView = WKWebView(frame: .zero, configuration: configuration)
+        let canReuseWarmWebView = context == nil
+            && suppliedConfiguration == nil
+            && (websiteDataStore == nil || websiteDataStore === WKWebsiteDataStore.default())
+        if canReuseWarmWebView,
+           let warmWebView = WebViewWarmPool.shared.take(
+               webExtensionController: webExtensionController
+           ) {
+            webView = warmWebView
+        } else {
+            let configuration = context?.webViewConfiguration ?? suppliedConfiguration
+                ?? Self.makeConfiguration(websiteDataStore: websiteDataStore)
+            configuration.webExtensionController = webExtensionController
+            VideoPictureInPictureDispatcher.shared.install(on: configuration.userContentController)
+            webView = WKWebView(frame: .zero, configuration: configuration)
+        }
 
         super.init()
 
         AdBlockController.shared.register(webView.configuration.userContentController)
-        pictureInPictureHandler.session = self
+        VideoPictureInPictureDispatcher.shared.register(self, for: webView)
 
         webView.navigationDelegate = self
         webView.uiDelegate = self
@@ -176,6 +168,12 @@ public final class WebEngineSession: NSObject {
         webView.allowsBackForwardNavigationGestures = true
         webView.isInspectable = _isDebugAssertConfiguration()
         observeState()
+
+        if canReuseWarmWebView {
+            WebViewWarmPool.shared.scheduleReplenish(
+                webExtensionController: webExtensionController
+            )
+        }
     }
 
     deinit {
@@ -221,12 +219,52 @@ public final class WebEngineSession: NSObject {
         webView.navigationDelegate = nil
         webView.uiDelegate = nil
         webView.removeFromSuperview()
-        webView.configuration.userContentController.removeScriptMessageHandler(
-            forName: pictureInPictureHandlerName,
-            contentWorld: WKContentWorld.world(name: "PointPictureInPicture")
-        )
+        VideoPictureInPictureDispatcher.shared.unregister(webView)
         videoFrames.removeAll()
         eventSink = nil
+    }
+
+    /// Checks whether the page has unsaved text/form edits so idle tab sleep
+    /// avoids discarding drafts. Uses a short fail-safe timeout so stalled
+    /// content processes cannot block eviction.
+    public func hasUnsavedUserInput(timeoutMilliseconds: Int = 150) async -> Bool {
+        let script = """
+        (() => {
+          for (const el of document.querySelectorAll('textarea, input')) {
+            if (el.disabled || el.readOnly) continue;
+            const t = (el.type || 'text').toLowerCase();
+            if (t === 'hidden' || t === 'submit' || t === 'button' || t === 'reset' || t === 'image') continue;
+            if (t === 'checkbox' || t === 'radio') {
+              if (el.checked !== el.defaultChecked) return true;
+            } else if (el.value && el.value !== el.defaultValue) {
+              return true;
+            }
+          }
+          const active = document.activeElement;
+          if (active && active.isContentEditable && (active.textContent || '').trim().length > 0) {
+            return true;
+          }
+          return false;
+        })()
+        """
+        return await withCheckedContinuation { continuation in
+            var resumed = false
+            let finish: @MainActor (Bool) -> Void = { result in
+                guard !resumed else { return }
+                resumed = true
+                continuation.resume(returning: result)
+            }
+            let timeoutTask = Task { @MainActor in
+                try? await Task.sleep(for: .milliseconds(timeoutMilliseconds))
+                finish(false)
+            }
+            webView.evaluateJavaScript(script) { value, _ in
+                MainActor.assumeIsolated {
+                    timeoutTask.cancel()
+                    finish((value as? Bool) == true)
+                }
+            }
+        }
     }
 
     /// Keeps the system PiP presentation in sync with whether this tab is
@@ -490,7 +528,7 @@ public final class WebEngineSession: NSObject {
         }
     }
 
-    private static func makeConfiguration(
+    fileprivate static func makeConfiguration(
         websiteDataStore: WKWebsiteDataStore?
     ) -> WKWebViewConfiguration {
         let configuration = WKWebViewConfiguration()
@@ -595,14 +633,103 @@ public final class WebEngineSession: NSObject {
 }
 
 @MainActor
-private final class VideoPictureInPictureMessageHandler: NSObject, WKScriptMessageHandler {
-    weak var session: WebEngineSession?
+public final class WebViewWarmPool {
+    public static let shared = WebViewWarmPool()
+
+    private var spareWebView: WKWebView?
+    private weak var spareExtensionController: WKWebExtensionController?
+    private var replenishTask: Task<Void, Never>?
+    private var isPausedForPressure = false
+
+    private init() {}
+
+    func take(webExtensionController: WKWebExtensionController?) -> WKWebView? {
+        guard let webView = spareWebView,
+              spareExtensionController === webExtensionController
+        else { return nil }
+        spareWebView = nil
+        spareExtensionController = nil
+        return webView
+    }
+
+    func scheduleReplenish(webExtensionController: WKWebExtensionController?) {
+        guard !isPausedForPressure, spareWebView == nil else { return }
+        replenishTask?.cancel()
+        replenishTask = Task { @MainActor [weak self, weak webExtensionController] in
+            try? await Task.sleep(for: .milliseconds(1500))
+            guard !Task.isCancelled, let self, !self.isPausedForPressure, self.spareWebView == nil else { return }
+            let configuration = WebEngineSession.makeConfiguration(websiteDataStore: .default())
+            configuration.webExtensionController = webExtensionController
+            VideoPictureInPictureDispatcher.shared.install(on: configuration.userContentController)
+            let webView = WKWebView(frame: .zero, configuration: configuration)
+            AdBlockController.shared.register(configuration.userContentController)
+            webView.loadHTMLString("", baseURL: nil)
+            self.spareWebView = webView
+            self.spareExtensionController = webExtensionController
+        }
+    }
+
+    public func clear(pauseForPressure: Bool = false) {
+        replenishTask?.cancel()
+        replenishTask = nil
+        spareWebView = nil
+        spareExtensionController = nil
+        if pauseForPressure {
+            isPausedForPressure = true
+        }
+    }
+
+    public func resumeAfterPressure() {
+        isPausedForPressure = false
+    }
+}
+
+@MainActor
+private final class VideoPictureInPictureDispatcher: NSObject, WKScriptMessageHandler {
+    static let shared = VideoPictureInPictureDispatcher()
+
+    private final class WeakSession {
+        weak var value: WebEngineSession?
+        init(_ value: WebEngineSession) { self.value = value }
+    }
+
+    private let installedControllers = NSHashTable<WKUserContentController>.weakObjects()
+    private var sessions: [ObjectIdentifier: WeakSession] = [:]
+
+    func install(on controller: WKUserContentController) {
+        guard !installedControllers.contains(controller) else { return }
+        installedControllers.add(controller)
+        let world = WKContentWorld.world(name: "PointPictureInPicture")
+        controller.add(self, contentWorld: world, name: VideoPictureInPicture.handlerName)
+        controller.addUserScript(
+            WKUserScript(
+                source: VideoPictureInPicture.observerScript,
+                injectionTime: .atDocumentStart,
+                forMainFrameOnly: false,
+                in: world
+            )
+        )
+    }
+
+    func register(_ session: WebEngineSession, for webView: WKWebView) {
+        sessions[ObjectIdentifier(webView)] = WeakSession(session)
+        if sessions.count > 64 {
+            sessions = sessions.filter { $0.value.value != nil }
+        }
+    }
+
+    func unregister(_ webView: WKWebView) {
+        sessions.removeValue(forKey: ObjectIdentifier(webView))
+    }
 
     func userContentController(
         _ userContentController: WKUserContentController,
         didReceive message: WKScriptMessage
     ) {
-        session?.receiveVideoState(message)
+        guard let webView = message.webView,
+              let session = sessions[ObjectIdentifier(webView)]?.value
+        else { return }
+        session.receiveVideoState(message)
     }
 }
 
@@ -718,9 +845,14 @@ extension WebEngineSession: WKNavigationDelegate {
         switch disposition {
         case .allowInWebView where ["http", "https", "blob"].contains(scheme):
             let policy: WKNavigationActionPolicy = navigationAction.shouldPerformDownload ? .download : .allow
-            Task { @MainActor in
-                await AdBlockController.shared.prepare(webView.configuration.userContentController)
+            let controller = webView.configuration.userContentController
+            if AdBlockController.shared.isReady(for: controller) {
                 decisionHandler(policy)
+            } else {
+                Task { @MainActor in
+                    await AdBlockController.shared.prepare(controller)
+                    decisionHandler(policy)
+                }
             }
         case .allowInWebView:
             decisionHandler(.allow)

@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.4.0 — Performance, Memory Saver, and Lean Core
+
+- Added automatic tab memory saver modes in Settings → Performance (Balanced: 4 hot background tabs + 10 min sleep with pinned tabs protected; Memory Saver: 2 hot background tabs + 5 min sleep; Off) plus a per-domain keep-awake exclusion list.
+- Added unsaved-form protection before idle tab eviction, a 250 ms fail-safe timeout on media-state refresh to prevent stalled content processes from blocking eviction, warning-pressure cold-tab eviction, and immediate WebView teardown when closing windows.
+- Added a single pre-warmed spare `WKWebView` pool (cleared under memory pressure) to cut cold tab creation and evicted-tab restore latency nearly in half.
+- Made startup non-blocking by moving periodic maintenance and GitHub update checks off the session-restore critical path, moving AdBlock rule reading/decoding off `@MainActor` with a precomputed `rules.sha256` digest, and removing 8.3 MB of unused filter source files from the app bundle.
+- Optimized Omnibox responsiveness by keeping `OmniboxHistoryIndex` warm across opens (rebuilt off `@MainActor` only when history changes), adding early-exit + UTF-8 `memmem` search, and avoiding live `/favicon.ico` fetches while typing.
+- Fixed SwiftData full-table scans by adding `#Predicate` queries to history title updates, history pruning, and session snapshot reads/writes, and stopped persisting orphaned secondary-window session blobs.
+- Eliminated root-level SwiftUI invalidation cascades during page loads, downloads, and sidebar drags by adding equality guards in `webEngineDidChange`, isolating loading/download/navigation/media/drag views, deduplicating `WindowAccessor` reconfiguration, coalescing session saves with a 150 ms debounce, and removing redundant WebExtension tab syncs.
+- Made `VideoPictureInPicture` lazy (no eager `document_start` IPC or paused 10 s heartbeat, deduplicated across popup chains), bounded the favicon disk cache as 64×64 PNGs, and automatically pruned stale compiled AdBlock rule lists.
+- Removed the built-in AI assistant and MCP server/helper support, cutting over 32% of the codebase and shrinking the app bundle from 37 MB to 26 MB.
+- Moved Settings into a reusable browser tab.
+- Updated the bundle version to `0.4.0` (`49`).
+
 ## 0.3.9 — Tab Switching and Interface Polish
 
 - Added a Ctrl+Tab switcher for recently used tabs in the current space, including pinned tabs and tabs inside collapsed folders. Ctrl+Shift+Tab reverses the selection, releasing Ctrl opens the selected tab, and Escape cancels.

@@ -65,8 +65,12 @@ public final class WebContainerView: NSView {
         webView.translatesAutoresizingMaskIntoConstraints = true
         webView.autoresizingMask = [.width, .height]
         webView.frame = bounds
-        addSubview(webView)
-        installInteractionShield(above: webView)
+        if interactionShield.superview === self {
+            addSubview(webView, positioned: .below, relativeTo: interactionShield)
+        } else {
+            addSubview(webView)
+            installInteractionShield(above: webView)
+        }
     }
 
     @MainActor
@@ -152,7 +156,7 @@ public final class WebContainerView: NSView {
         interactionShieldWidthConstraint?.isActive = false
         addSubview(interactionShield, positioned: .above, relativeTo: webView)
 
-        let widthConstraint = interactionShield.widthAnchor.constraint(equalToConstant: 0)
+        let widthConstraint = interactionShield.widthAnchor.constraint(equalToConstant: blockedLeadingWidth)
         interactionShieldWidthConstraint = widthConstraint
 
         NSLayoutConstraint.activate([
@@ -216,19 +220,26 @@ public final class WebContainerView: NSView {
     private func handlePointerEvent(_ event: NSEvent) {
         guard event.window === window, let webView = attachedWebView else { return }
 
-        let moveTrackingArea = webView.trackingAreas.first {
-            $0.options.contains(.mouseMoved)
-        }
-
         switch event.type {
         case .mouseEntered, .mouseExited:
+            let moveTrackingArea = webView.trackingAreas.first {
+                $0.options.contains(.mouseMoved)
+            }
             guard let area = event.trackingArea, area === moveTrackingArea else { return }
             isPointerInsideWebViewTracking = event.type == .mouseEntered
         case .mouseMoved:
             // Inside its tracking area WebKit already receives these moves.
             guard !isPointerInsideWebViewTracking,
-                  webView.fullscreenState == .notInFullscreen,
-                  let owner = moveTrackingArea?.owner,
+                  webView.fullscreenState == .notInFullscreen
+            else { return }
+            // Fast-reject moves outside this container (e.g. sidebar, AI panel,
+            // outside window) before searching tracking areas or running hitTest.
+            let localPoint = convert(event.locationInWindow, from: nil)
+            guard bounds.contains(localPoint), localPoint.x >= blockedLeadingWidth else { return }
+            guard let moveTrackingArea = webView.trackingAreas.first(where: {
+                      $0.options.contains(.mouseMoved)
+                  }),
+                  let owner = moveTrackingArea.owner,
                   isPointerOverWebView(event.locationInWindow, webView: webView)
             else { return }
             (owner as AnyObject).mouseMoved?(with: event)

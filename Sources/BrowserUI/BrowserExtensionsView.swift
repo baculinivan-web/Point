@@ -22,8 +22,10 @@ struct BrowserExtensionsSettingsView: View {
                     }
                     .disabled(storeLink.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                     Button(BrowserLocalization.string("extensions_store_browse")) {
-                        model.openAssistantTab(url: URL(string: "https://chromewebstore.google.com/category/extensions")!,
-                                               inBackground: false, isAICreated: false)
+                        model.openTab(
+                            url: URL(string: "https://chromewebstore.google.com/category/extensions")!,
+                            inBackground: false
+                        )
                     }
                 }
                 .disabled(manager.isBusy || !manager.canModify || model.isPrivate)
@@ -169,7 +171,7 @@ struct BrowserExtensionsMenu: View {
                 }
             }
             Divider()
-            Button(BrowserLocalization.string("extensions_manage")) { model.presentedSettingsSection = .extensions }
+            Button(BrowserLocalization.string("extensions_manage")) { model.presentSettings(.extensions) }
         } label: {
             Image(systemName: "puzzlepiece.extension")
                 .frame(width: 28, height: 32)

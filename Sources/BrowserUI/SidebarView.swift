@@ -1,5 +1,4 @@
 @preconcurrency import AppKit
-import BrowserAutomation
 import BrowserCore
 import Observation
 import SwiftUI
@@ -20,8 +19,8 @@ struct SidebarView: View {
     @State private var spaceSwipeTranslation: CGFloat = 0
     @State private var spaceSwipeCompletionTask: Task<Void, Never>?
 
-    private var pinnedColumns: [GridItem] {
-        let columnCount = model.pinnedTabs.count.isMultiple(of: 3) ? 3 : 2
+    private func pinnedColumns(for count: Int) -> [GridItem] {
+        let columnCount = count.isMultiple(of: 3) ? 3 : 2
         return Array(
             repeating: GridItem(.flexible(), spacing: 7),
             count: columnCount
@@ -80,13 +79,13 @@ struct SidebarView: View {
                 reorderState.updateWindowFrame(frame)
             }
             .overlay(alignment: .topLeading) {
-                sidebarDragOverlay
+                SidebarDragOverlayView(model: model, reorderState: reorderState)
             }
     }
 
     private var sidebarContent: some View {
         VStack(spacing: 0) {
-            navigationHeader
+            SidebarNavigationHeader(model: model)
                 .padding(.horizontal, 12)
                 .padding(.top, isFullScreen ? 12 : 38)
                 .padding(.bottom, 10)
@@ -109,30 +108,13 @@ struct SidebarView: View {
             }
 
             VStack(spacing: 0) {
-                Button {
-                    model.presentOmnibox(clearText: false)
-                } label: {
-                    HStack(spacing: 9) {
-                        Image(systemName: "magnifyingglass")
-                        Text(model.activeTab?.domain ?? BrowserLocalization.string("search_or_address"))
-                            .lineLimit(1)
-                        Spacer()
-                        Text("⌘L")
-                            .font(.caption)
-                            .foregroundStyle(.tertiary)
-                    }
-                    .padding(.horizontal, 11)
-                    .frame(height: 34)
-                    .background(.quaternary, in: RoundedRectangle(cornerRadius: 9))
-                }
-                .buttonStyle(.plain)
-                .padding(.horizontal, 12)
-                .accessibilityLabel(BrowserLocalization.string("address_and_search"))
+                SidebarOmniboxButton(model: model)
 
                 VStack(spacing: 0) {
-                    if !model.pinnedTabs.isEmpty {
-                        LazyVGrid(columns: pinnedColumns, spacing: 8) {
-                            ForEach(model.pinnedTabs) { tab in
+                    let pinnedTabs = model.pinnedTabs
+                    if !pinnedTabs.isEmpty {
+                        LazyVGrid(columns: pinnedColumns(for: pinnedTabs.count), spacing: 8) {
+                            ForEach(pinnedTabs) { tab in
                                 PinnedTabCard(
                                     model: model,
                                     tab: tab,
@@ -207,12 +189,7 @@ struct SidebarView: View {
                     .padding(.bottom, 10)
             }
 
-            if let mediaTab = model.sidebarMediaTab {
-                SidebarMediaPlayer(model: model, tab: mediaTab)
-                    .padding(.horizontal, 10)
-                    .padding(.top, 7)
-                    .padding(.bottom, 4)
-            }
+            SidebarMediaSection(model: model)
 
             SpaceSwitcher(model: model)
                 .padding(.horizontal, 10)
@@ -295,142 +272,6 @@ struct SidebarView: View {
                 spaceSwipeTranslation = 0
             }
         }
-    }
-
-    @ViewBuilder
-    private var sidebarDragOverlay: some View {
-        if let frame = reorderState.overlayFrame {
-            Group {
-                switch reorderState.sourceVisual {
-                case .regular:
-                    if let tab = reorderState.anchorTab {
-                        FloatingTabRow(
-                            model: model,
-                            tab: tab,
-                            count: reorderState.draggedTabIDs.count
-                        )
-                    }
-                case .pinned:
-                    if let tab = reorderState.anchorTab {
-                        FloatingPinnedTabCard(
-                            model: model,
-                            tab: tab,
-                            count: reorderState.draggedTabIDs.count
-                        )
-                    }
-                case .folder:
-                    if let folder = reorderState.anchorFolder {
-                        FolderDragPreview(
-                            title: model.displayName(for: folder),
-                            symbolName: folder.symbolName
-                        )
-                    }
-                }
-            }
-            .frame(width: frame.width, height: frame.height)
-            .position(x: frame.midX, y: frame.midY)
-            .allowsHitTesting(false)
-            .zIndex(100)
-        }
-    }
-
-    private var navigationHeader: some View {
-        HStack(spacing: 2) {
-            Button {
-                model.toggleSidebarMode()
-            } label: {
-                Image(systemName: "sidebar.left")
-                    .frame(width: 28, height: 32)
-                    .contentShape(Rectangle())
-            }
-            .help(model.sidebarMode == .autoHide
-                ? BrowserLocalization.string("pin_sidebar_shortcut")
-                : BrowserLocalization.string("hide_sidebar_shortcut"))
-            .accessibilityLabel(model.sidebarMode == .autoHide
-                ? BrowserLocalization.string("pin_sidebar")
-                : BrowserLocalization.string("hide_sidebar"))
-
-            Button {
-                guard let id = model.selectedTabID else { return }
-                model.dispatch(.goBack(id))
-            } label: {
-                Image(systemName: "chevron.left")
-                    .frame(width: 28, height: 32)
-                    .contentShape(Rectangle())
-            }
-            .disabled(!(model.activeTab?.canGoBack ?? false))
-            .help(BrowserLocalization.string("back"))
-
-            Button {
-                guard let id = model.selectedTabID else { return }
-                model.dispatch(.goForward(id))
-            } label: {
-                Image(systemName: "chevron.right")
-                    .frame(width: 28, height: 32)
-                    .contentShape(Rectangle())
-            }
-            .disabled(!(model.activeTab?.canGoForward ?? false))
-            .help(BrowserLocalization.string("forward"))
-
-            Button {
-                guard let tab = model.activeTab else { return }
-                if tab.isLoading {
-                    model.dispatch(.stop(tab.id))
-                } else {
-                    model.dispatch(.reload(tab.id, bypassCache: false))
-                }
-            } label: {
-                Image(systemName: model.activeTab?.isLoading == true ? "xmark" : "arrow.clockwise")
-                    .frame(width: 28, height: 32)
-                    .contentShape(Rectangle())
-            }
-            .disabled(model.activeTab?.url == nil)
-            .help(model.activeTab?.isLoading == true
-                ? BrowserLocalization.string("stop")
-                : BrowserLocalization.string("reload"))
-
-            Button {
-                model.toggleAIChat()
-            } label: {
-                Image(systemName: "sparkles.rectangle.stack")
-                .frame(width: 28, height: 32)
-                    .contentShape(Rectangle())
-            }
-            .help(BrowserLocalization.string("ai_chat_toggle_shortcut"))
-            .accessibilityLabel(BrowserLocalization.string("ai_chat_toggle"))
-
-            BrowserExtensionsMenu(model: model)
-
-            Spacer()
-
-            Button {
-                model.toggleDownloads()
-            } label: {
-                Image(
-                    systemName: model.isDownloadsPresented
-                        ? "arrow.down.circle.fill"
-                        : "arrow.down.circle"
-                )
-                .frame(width: 28, height: 32)
-                    .contentShape(Rectangle())
-            }
-            .help(BrowserLocalization.string("downloads_shortcut"))
-            .accessibilityLabel(BrowserLocalization.string("downloads"))
-            .popover(
-                isPresented: Binding(
-                    get: { model.isDownloadsPresented },
-                    set: { model.isDownloadsPresented = $0 }
-                ),
-                arrowEdge: .bottom
-            ) {
-                DownloadsPopoverView(
-                    manager: model.downloadManager,
-                    onResume: model.resumeDownload
-                )
-                .frame(width: 380)
-            }
-        }
-        .buttonStyle(SidebarControlStyle())
     }
 
     private var sidebarReorderGesture: some Gesture {
@@ -1618,7 +1459,6 @@ private struct TabRow: View {
                 .padding(.trailing, showsCloseButton ? 3 : 0)
         }
         .background { selectionBackground }
-        .overlay { agentControlBorder }
         .animation(reduceMotion ? nil : .easeOut(duration: 0.18), value: isHovering)
         .onHover { isHovering = $0 }
         .opacity(reorderState.draggedTabIDs.contains(tab.id) ? 0 : 1)
@@ -1646,23 +1486,6 @@ private struct TabRow: View {
         .padding(.horizontal, 8)
         .frame(minHeight: 36)
         .contentShape(Rectangle())
-    }
-
-    /// Marks the tab the assistant is working in. It usually runs in the
-    /// background, so the sidebar is the only place the person can see which
-    /// tab that is without opening each one.
-    @ViewBuilder
-    private var agentControlBorder: some View {
-        if model.agentActivity.controlledTabID == tab.id {
-            RoundedRectangle(cornerRadius: 9, style: .continuous)
-                .strokeBorder(Color.accentAgent, lineWidth: 1.5)
-                .shadow(color: Color.accentAgent.opacity(0.55), radius: 5)
-                .transition(.opacity)
-                .animation(
-                    reduceMotion ? nil : .easeOut(duration: 0.25),
-                    value: model.agentActivity.controlledTabID
-                )
-        }
     }
 
     private var tabTitle: some View {
@@ -2460,7 +2283,11 @@ struct TabFavicon: View {
         ZStack {
             RoundedRectangle(cornerRadius: size * 0.27, style: .continuous)
                 .fill(.quaternary)
-            if tab.lifecycleState == .crashed {
+            if tab.isSettings {
+                Image(systemName: "gearshape")
+                    .font(.system(size: size * 0.5, weight: .medium))
+                    .foregroundStyle(.secondary)
+            } else if tab.lifecycleState == .crashed {
                 Image(systemName: "exclamationmark.triangle")
                     .font(.system(size: size * 0.5, weight: .medium))
                     .foregroundStyle(.orange)
@@ -2474,18 +2301,6 @@ struct TabFavicon: View {
             }
         }
         .frame(width: size, height: size)
-        .overlay(alignment: .bottomTrailing) {
-            if tab.isAICreated {
-                Image(systemName: "sparkle")
-                    .font(.system(size: size * 0.34, weight: .bold))
-                    .foregroundStyle(Color.accentColor)
-                    .padding(1.5)
-                    .background(.background, in: Circle())
-                    .offset(x: size * 0.16, y: size * 0.16)
-                    .help(BrowserLocalization.string("ai_tab_badge"))
-                    .accessibilityLabel(BrowserLocalization.string("ai_tab_badge"))
-            }
-        }
     }
 }
 
@@ -2497,5 +2312,178 @@ private struct EvictedTabIndicator: View {
             .frame(width: 16, height: 16)
             .help(BrowserLocalization.string("tab_unloaded_help"))
             .accessibilityLabel(BrowserLocalization.string("tab_unloaded"))
+    }
+}
+
+private struct SidebarOmniboxButton: View {
+    let model: BrowserWindowModel
+
+    var body: some View {
+        Button {
+            model.presentOmnibox(clearText: false)
+        } label: {
+            HStack(spacing: 9) {
+                Image(systemName: "magnifyingglass")
+                Text(model.activeTab?.domain ?? BrowserLocalization.string("search_or_address"))
+                    .lineLimit(1)
+                Spacer()
+                Text("⌘L")
+                    .font(.caption)
+                    .foregroundStyle(.tertiary)
+            }
+            .padding(.horizontal, 11)
+            .frame(height: 34)
+            .background(.quaternary, in: RoundedRectangle(cornerRadius: 9))
+        }
+        .buttonStyle(.plain)
+        .padding(.horizontal, 12)
+        .accessibilityLabel(BrowserLocalization.string("address_and_search"))
+    }
+}
+
+private struct SidebarNavigationHeader: View {
+    let model: BrowserWindowModel
+
+    var body: some View {
+        HStack(spacing: 2) {
+            Button {
+                model.toggleSidebarMode()
+            } label: {
+                Image(systemName: "sidebar.left")
+                    .frame(width: 28, height: 32)
+                    .contentShape(Rectangle())
+            }
+            .help(model.sidebarMode == .autoHide
+                ? BrowserLocalization.string("pin_sidebar_shortcut")
+                : BrowserLocalization.string("hide_sidebar_shortcut"))
+            .accessibilityLabel(model.sidebarMode == .autoHide
+                ? BrowserLocalization.string("pin_sidebar")
+                : BrowserLocalization.string("hide_sidebar"))
+
+            Button {
+                guard let id = model.selectedTabID else { return }
+                model.dispatch(.goBack(id))
+            } label: {
+                Image(systemName: "chevron.left")
+                    .frame(width: 28, height: 32)
+                    .contentShape(Rectangle())
+            }
+            .disabled(!(model.activeTab?.canGoBack ?? false))
+            .help(BrowserLocalization.string("back"))
+
+            Button {
+                guard let id = model.selectedTabID else { return }
+                model.dispatch(.goForward(id))
+            } label: {
+                Image(systemName: "chevron.right")
+                    .frame(width: 28, height: 32)
+                    .contentShape(Rectangle())
+            }
+            .disabled(!(model.activeTab?.canGoForward ?? false))
+            .help(BrowserLocalization.string("forward"))
+
+            Button {
+                guard let tab = model.activeTab else { return }
+                if tab.isLoading {
+                    model.dispatch(.stop(tab.id))
+                } else {
+                    model.dispatch(.reload(tab.id, bypassCache: false))
+                }
+            } label: {
+                Image(systemName: model.activeTab?.isLoading == true ? "xmark" : "arrow.clockwise")
+                    .frame(width: 28, height: 32)
+                    .contentShape(Rectangle())
+            }
+            .disabled(model.activeTab?.url == nil)
+            .help(model.activeTab?.isLoading == true
+                ? BrowserLocalization.string("stop")
+                : BrowserLocalization.string("reload"))
+
+            BrowserExtensionsMenu(model: model)
+
+            Spacer()
+
+            Button {
+                model.toggleDownloads()
+            } label: {
+                Image(
+                    systemName: model.isDownloadsPresented
+                        ? "arrow.down.circle.fill"
+                        : "arrow.down.circle"
+                )
+                .frame(width: 28, height: 32)
+                .contentShape(Rectangle())
+            }
+            .help(BrowserLocalization.string("downloads_shortcut"))
+            .accessibilityLabel(BrowserLocalization.string("downloads"))
+            .popover(
+                isPresented: Binding(
+                    get: { model.isDownloadsPresented },
+                    set: { model.isDownloadsPresented = $0 }
+                ),
+                arrowEdge: .bottom
+            ) {
+                DownloadsPopoverView(
+                    manager: model.downloadManager,
+                    onResume: model.resumeDownload
+                )
+                .frame(width: 380)
+            }
+        }
+        .buttonStyle(SidebarControlStyle())
+    }
+}
+
+private struct SidebarMediaSection: View {
+    let model: BrowserWindowModel
+
+    var body: some View {
+        if let mediaTab = model.sidebarMediaTab {
+            SidebarMediaPlayer(model: model, tab: mediaTab)
+                .padding(.horizontal, 10)
+                .padding(.top, 7)
+                .padding(.bottom, 4)
+        }
+    }
+}
+
+private struct SidebarDragOverlayView: View {
+    let model: BrowserWindowModel
+    let reorderState: SidebarReorderState
+
+    var body: some View {
+        if let frame = reorderState.overlayFrame {
+            Group {
+                switch reorderState.sourceVisual {
+                case .regular:
+                    if let tab = reorderState.anchorTab {
+                        FloatingTabRow(
+                            model: model,
+                            tab: tab,
+                            count: reorderState.draggedTabIDs.count
+                        )
+                    }
+                case .pinned:
+                    if let tab = reorderState.anchorTab {
+                        FloatingPinnedTabCard(
+                            model: model,
+                            tab: tab,
+                            count: reorderState.draggedTabIDs.count
+                        )
+                    }
+                case .folder:
+                    if let folder = reorderState.anchorFolder {
+                        FolderDragPreview(
+                            title: model.displayName(for: folder),
+                            symbolName: folder.symbolName
+                        )
+                    }
+                }
+            }
+            .frame(width: frame.width, height: frame.height)
+            .position(x: frame.midX, y: frame.midY)
+            .allowsHitTesting(false)
+            .zIndex(100)
+        }
     }
 }

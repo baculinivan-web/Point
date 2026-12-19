@@ -1,6 +1,4 @@
 import AppKit
-import BrowserAI
-import BrowserAutomation
 import BrowserCore
 import BrowserEngine
 import SwiftUI
@@ -68,7 +66,7 @@ public struct BrowserWindowView: View {
         ZStack(alignment: .leading) {
             WebSurface(model: model, sidebarWidth: sidebarWidth)
                 .padding(.leading, model.sidebarMode == .pinned ? sidebarWidth : 0)
-                .padding(.trailing, aiChatPanelWidth + extensionSidePanelWidth)
+                .padding(.trailing, extensionSidePanelWidth)
                 .clipShape(
                     LeadingRoundedRectangle(
                         radius: model.sidebarMode == .pinned ? 18 : 0
@@ -86,24 +84,9 @@ public struct BrowserWindowView: View {
 
             ChromeWebStoreInstallBanner(model: model)
                 .padding(.leading, model.sidebarMode == .pinned ? sidebarWidth : 0)
-                .padding(.trailing, aiChatPanelWidth + extensionSidePanelWidth)
+                .padding(.trailing, extensionSidePanelWidth)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
                 .zIndex(5)
-
-            if model.isAIChatPanelVisible {
-                AIChatPanelView(
-                    model: model,
-                    isFullScreen: isFullScreen
-                )
-                    .frame(
-                        maxWidth: .infinity,
-                        maxHeight: .infinity,
-                        alignment: .trailing
-                    )
-                    .ignoresSafeArea()
-                    .transition(.move(edge: .trailing))
-                    .zIndex(6)
-            }
 
             if model.sidebarMode == .autoHide, model.previewTab == nil {
                 edgeSensor
@@ -164,28 +147,9 @@ public struct BrowserWindowView: View {
                     .zIndex(30)
             }
 
-            if let tab = model.activeTab, tab.isLoading {
-                LoadingBar(progress: tab.progress)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-                    .ignoresSafeArea()
-                    .allowsHitTesting(false)
-            }
+            ActiveTabLoadingBar(model: model)
 
-            if let download = indicatorDownload {
-                DownloadProgressBubble(download: download) {
-                    model.presentDownloads()
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                .padding(
-                    .leading,
-                    model.sidebarMode == .pinned
-                        ? sidebarWidth + 14
-                        : SidebarLayout.floatingInset + 4
-                )
-                .padding(.top, 14)
-                .transition(.scale(scale: 0.8).combined(with: .opacity))
-                .zIndex(4)
-            }
+            ActiveDownloadIndicator(model: model, sidebarWidth: sidebarWidth)
 
             if let message = model.toastMessage {
                 CopyToast(message: message)
@@ -194,19 +158,6 @@ public struct BrowserWindowView: View {
                     .transition(.opacity.combined(with: .move(edge: .top)))
                     .allowsHitTesting(false)
                     .zIndex(20)
-            }
-
-            if !model.isAIChatPanelVisible,
-               let request = model.agentConsent.current {
-                AgentConsentCard(request: request) { approved in
-                    model.agentConsent.resolve(request.id, approved: approved)
-                }
-                .frame(width: 360)
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
-                .padding(.trailing, 18)
-                .padding(.bottom, 18)
-                .transition(.move(edge: .bottom).combined(with: .opacity))
-                .zIndex(90)
             }
 
             if let prompt = model.mediaPermissionPrompt {
@@ -248,7 +199,7 @@ public struct BrowserWindowView: View {
                 FindOverlay(model: model)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
                     .padding(.top, 14)
-                    .padding(.trailing, 14 + aiChatPanelWidth)
+                    .padding(.trailing, 14)
             }
 
             if model.isSitePermissionsPresented {
@@ -339,25 +290,7 @@ public struct BrowserWindowView: View {
                 .zIndex(71)
             }
 
-            if model.presentedSettingsSection != nil {
-                Color.black.opacity(0.22)
-                    .ignoresSafeArea()
-                    .contentShape(Rectangle())
-                    .onTapGesture { model.dismissSettings() }
-                    .zIndex(80)
 
-                GeometryReader { proxy in
-                    BrowserSettingsView(model: model)
-                        .frame(
-                            width: min(640, max(520, proxy.size.width - 40)),
-                            height: min(500, max(420, proxy.size.height - 40))
-                        )
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                }
-                .ignoresSafeArea()
-                .transition(.opacity.combined(with: .scale(scale: 0.97)))
-                .zIndex(81)
-            }
 
         }
         .frame(minWidth: 760, minHeight: 520)
@@ -374,7 +307,6 @@ public struct BrowserWindowView: View {
             TabSwitcherOverlay(
                 model: model,
                 isEnabled: !isOnboardingPresented && !model.isOmniboxPresented
-                    && model.presentedSettingsSection == nil
                     && model.mediaPermissionPrompt == nil
                     && !isUpdateDetailsPresented
             )
@@ -384,12 +316,7 @@ public struct BrowserWindowView: View {
             reduceMotion ? nil : .easeInOut(duration: 0.22),
             value: model.isSidebarVisible
         )
-        .animation(
-            reduceMotion ? nil : .easeInOut(duration: 0.22),
-            value: model.isAIChatPanelVisible
-        )
         .animation(reduceMotion ? nil : .easeOut(duration: 0.14), value: model.isOmniboxPresented)
-        .animation(reduceMotion ? nil : .easeOut(duration: 0.14), value: indicatorDownload?.id)
         .animation(reduceMotion ? nil : .easeOut(duration: 0.14), value: model.mediaPermissionPrompt?.id)
         .animation(reduceMotion ? nil : .easeOut(duration: 0.14), value: model.isSitePermissionsPresented)
         .animation(reduceMotion ? nil : .easeOut(duration: 0.14), value: model.isBrowsingHistoryPresented)
@@ -434,11 +361,6 @@ public struct BrowserWindowView: View {
                 refreshPictureInPictureVisibility()
             }
         }
-        .onChange(of: model.agentConsent.current?.id) { _, requestID in
-            guard requestID != nil, !NSApp.isActive,
-                  let request = model.agentConsent.current else { return }
-            AgentConsentNotifier.notify(for: request)
-        }
         .onReceive(
             NotificationCenter.default.publisher(for: BrowserOnboarding.replayRequest)
         ) { _ in
@@ -464,10 +386,6 @@ public struct BrowserWindowView: View {
         model.extensionSidePanel != nil && !model.isPrivate ? 380 : 0
     }
 
-    private var aiChatPanelWidth: CGFloat {
-        model.isAIChatPanelVisible ? CGFloat(AIChatSettings.shared.panelWidth) : 0
-    }
-
     private func refreshPictureInPictureVisibility() {
         guard let hostWindow else { return }
         let visible = NSApp.isActive &&
@@ -477,12 +395,6 @@ public struct BrowserWindowView: View {
 
     private var sidebarWidth: CGFloat {
         CGFloat(SidebarLayout.clamp(liveSidebarWidth ?? storedSidebarWidth))
-    }
-
-    private var indicatorDownload: DownloadItem? {
-        model.downloadManager.items.first { item in
-            item.state.isActive
-        }
     }
 
     private var sidebarOffset: CGFloat {
@@ -705,7 +617,15 @@ private struct ReleaseUpdateOverlay: View {
                         .frame(maxWidth: .infinity)
                         .padding(32)
                     } else {
-                        ChatMarkdownView(text: release.releaseNotes)
+                        Text(
+                            (try? AttributedString(
+                                markdown: release.releaseNotes,
+                                options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace)
+                            )) ?? AttributedString(release.releaseNotes)
+                        )
+                        .font(.body)
+                        .textSelection(.enabled)
+                        .frame(maxWidth: .infinity, alignment: .leading)
                     }
                 }
                 .padding(20)
@@ -984,7 +904,9 @@ private struct WebSurface: View {
 
     var body: some View {
         ZStack {
-            if let folderID = model.activeSplitFolderID,
+            if model.activeTab?.isSettings == true {
+                BrowserSettingsView(model: model)
+            } else if let folderID = model.activeSplitFolderID,
                model.activeSplitTabs.count == 2 {
                 SplitWebSurface(
                     model: model,
@@ -1030,13 +952,6 @@ private struct WebSurface: View {
                 }
             )
 
-            // Sits above the page, never inside it: the site must not be able
-            // to see, restyle, or counterfeit the "an agent is driving" cue.
-            // Deliberately not inset for an overlaying sidebar: the page keeps
-            // its full width there, and insetting the halo made it look like
-            // the page had been resized.
-            AgentControlOverlay(activity: model.agentActivity, tabID: tab.id)
-
             if tab.isShowingRestorationPlaceholder {
                 RestoringTabPlaceholder()
                     .transition(.opacity)
@@ -1069,8 +984,7 @@ private struct SplitWebSurface: View {
             HStack(spacing: 0) {
                 SplitWebPane(
                     tab: tabs[0],
-                    blockedLeadingWidth: blockedLeadingWidth,
-                    agentActivity: model.agentActivity
+                    blockedLeadingWidth: blockedLeadingWidth
                 )
                 .frame(width: leftWidth)
 
@@ -1088,8 +1002,7 @@ private struct SplitWebSurface: View {
 
                 SplitWebPane(
                     tab: tabs[1],
-                    blockedLeadingWidth: 0,
-                    agentActivity: model.agentActivity
+                    blockedLeadingWidth: 0
                 )
                     .frame(width: max(0, contentWidth - leftWidth))
             }
@@ -1100,7 +1013,6 @@ private struct SplitWebSurface: View {
 private struct SplitWebPane: View {
     let tab: BrowserTab
     let blockedLeadingWidth: CGFloat
-    var agentActivity: AgentActivityCenter?
 
     var body: some View {
         ZStack {
@@ -1111,10 +1023,6 @@ private struct SplitWebPane: View {
                     onSwipeBack: { false },
                     onSwipeForward: { false }
                 )
-
-                if let agentActivity {
-                    AgentControlOverlay(activity: agentActivity, tabID: tab.id)
-                }
             } else {
                 Color(nsColor: .textBackgroundColor)
             }
@@ -1362,6 +1270,50 @@ private struct LoadingBar: View {
     }
 }
 
+private struct ActiveTabLoadingBar: View {
+    let model: BrowserWindowModel
+
+    var body: some View {
+        if let tab = model.activeTab, tab.isLoading {
+            LoadingBar(progress: tab.progress)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                .ignoresSafeArea()
+                .allowsHitTesting(false)
+        }
+    }
+}
+
+private struct ActiveDownloadIndicator: View {
+    let model: BrowserWindowModel
+    let sidebarWidth: CGFloat
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private var indicatorDownload: DownloadItem? {
+        model.downloadManager.items.first { $0.state.isActive }
+    }
+
+    var body: some View {
+        ZStack(alignment: .topLeading) {
+            if let download = indicatorDownload {
+                DownloadProgressBubble(download: download) {
+                    model.presentDownloads()
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                .padding(
+                    .leading,
+                    model.sidebarMode == .pinned
+                        ? sidebarWidth + 14
+                        : SidebarLayout.floatingInset + 4
+                )
+                .padding(.top, 14)
+                .transition(.scale(scale: 0.8).combined(with: .opacity))
+            }
+        }
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.14), value: indicatorDownload?.id)
+        .zIndex(4)
+    }
+}
+
 private struct WindowAccessor: NSViewRepresentable {
     let model: BrowserWindowModel
     let showsTrafficLights: Bool
@@ -1377,6 +1329,8 @@ private struct WindowAccessor: NSViewRepresentable {
         var isPrivate = false
         var onFullScreenChange: (@MainActor (Bool) -> Void)?
         var lastReportedFullScreen: Bool?
+        private var lastAppliedShowsTrafficLights: Bool?
+        private var lastAppliedIsPrivate: Bool?
 
         deinit {
             NotificationCenter.default.removeObserver(self)
@@ -1389,11 +1343,15 @@ private struct WindowAccessor: NSViewRepresentable {
             onFullScreenChange: @escaping @MainActor (Bool) -> Void
         ) {
             guard let window else { return }
+            let windowChanged = self.window !== window
+            let configChanged = windowChanged
+                || lastAppliedShowsTrafficLights != showsTrafficLights
+                || lastAppliedIsPrivate != isPrivate
             self.showsTrafficLights = showsTrafficLights
             self.isPrivate = isPrivate
             self.onFullScreenChange = onFullScreenChange
 
-            if self.window !== window {
+            if windowChanged {
                 if let currentWindow = self.window {
                     NotificationCenter.default.removeObserver(
                         self,
@@ -1422,9 +1380,14 @@ private struct WindowAccessor: NSViewRepresentable {
                 )
             }
 
+            guard configChanged else { return }
+            lastAppliedShowsTrafficLights = showsTrafficLights
+            lastAppliedIsPrivate = isPrivate
             applyWindowConfiguration()
-            DispatchQueue.main.async { [weak self] in
-                self?.applyWindowConfiguration()
+            if windowChanged {
+                DispatchQueue.main.async { [weak self] in
+                    self?.applyWindowConfiguration()
+                }
             }
         }
 
@@ -1499,17 +1462,28 @@ private struct WindowAccessor: NSViewRepresentable {
     }
 
     func updateNSView(_ nsView: NSView, context: Context) {
-        DispatchQueue.main.async {
-            model.setHostWindow(nsView.window)
+        let currentWindow = nsView.window
+        guard currentWindow != nil else { return }
+        if context.coordinator.window !== currentWindow {
+            DispatchQueue.main.async {
+                model.setHostWindow(nsView.window)
+                context.coordinator.configure(
+                    nsView.window,
+                    showsTrafficLights: showsTrafficLights,
+                    isPrivate: isPrivate,
+                    onFullScreenChange: { isFullScreen = $0 }
+                )
+                if hostWindow !== nsView.window {
+                    hostWindow = nsView.window
+                }
+            }
+        } else {
             context.coordinator.configure(
-                nsView.window,
+                currentWindow,
                 showsTrafficLights: showsTrafficLights,
                 isPrivate: isPrivate,
                 onFullScreenChange: { isFullScreen = $0 }
             )
-            if hostWindow !== nsView.window {
-                hostWindow = nsView.window
-            }
         }
     }
 }

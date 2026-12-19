@@ -1,6 +1,4 @@
 import AppKit
-import BrowserAI
-import BrowserAutomation
 import BrowserCore
 import BrowserEngine
 import Foundation
@@ -12,6 +10,7 @@ import WebKit
 @Observable
 public final class BrowserTab: Identifiable {
     public nonisolated let id: TabID
+    public var isSettings = false
     public var title: String
     public var url: URL?
     public var faviconURL: URL?
@@ -19,8 +18,6 @@ public final class BrowserTab: Identifiable {
     public var spaceID: TabSpaceID
     public var folderID: TabFolderID?
     public var position: Int64
-    /// True when the AI assistant opened this tab; shown with a sparkle badge.
-    public var isAICreated: Bool
     public var lifecycleState: TabLifecycleState
     public var progress: Double = 0
     public var isLoading = false
@@ -30,7 +27,7 @@ public final class BrowserTab: Identifiable {
     public var mediaPlayback: WebMediaPlayback?
     public var favicon: NSImage?
     public var isShowingRestorationPlaceholder = false
-    var navigationHistory: TabNavigationHistory
+    @ObservationIgnored var navigationHistory: TabNavigationHistory
 
     @ObservationIgnored var interactionState: Any?
     @ObservationIgnored var pendingNavigationHistoryIndex: Int?
@@ -38,10 +35,11 @@ public final class BrowserTab: Identifiable {
     @ObservationIgnored var lastInteractionAt = Date()
     @ObservationIgnored var evictionGraceUntil = Date.distantPast
     @ObservationIgnored var engineProtectionReasons: TabProtectionReason = []
+    @ObservationIgnored var hasDetectedUnsavedForm = false
     @ObservationIgnored var faviconTask: Task<Void, Never>?
     @ObservationIgnored var browsingHistoryRecordTask: Task<BrowsingHistoryEntry?, Never>?
-    var hasLoadedInitialURL = false
-    var automaticCrashRecoveries = 0
+    @ObservationIgnored var hasLoadedInitialURL = false
+    @ObservationIgnored var automaticCrashRecoveries = 0
 
     public init(snapshot: PersistedTab) {
         id = snapshot.id
@@ -55,7 +53,6 @@ public final class BrowserTab: Identifiable {
         spaceID = snapshot.spaceID
         folderID = snapshot.folderID
         position = snapshot.position
-        isAICreated = snapshot.isAICreated
         lifecycleState = .evicted
         canGoBack = navigationHistory.backIndex != nil
         canGoForward = navigationHistory.forwardIndex != nil
@@ -71,8 +68,7 @@ public final class BrowserTab: Identifiable {
             spaceID: spaceID,
             folderID: folderID,
             position: position,
-            navigationHistory: navigationHistory,
-            isAICreated: isAICreated
+            navigationHistory: navigationHistory
         )
     }
 
@@ -271,16 +267,13 @@ public final class BrowserWindowModel: WebEngineEventSink {
         didSet { refreshOmniboxSuggestions() }
     }
     public var omniboxError: String?
-    public private(set) var omniboxHistory: [BrowsingHistoryEntry] = [] {
-        didSet {
-            omniboxHistoryIndex = OmniboxHistoryIndex(omniboxHistory)
-            refreshOmniboxSuggestions()
-        }
-    }
+    public private(set) var omniboxHistory: [BrowsingHistoryEntry] = []
     public private(set) var omniboxSuggestions: [OmniboxSuggestion] = []
     @ObservationIgnored private var omniboxHistoryIndex = OmniboxHistoryIndex()
     @ObservationIgnored private var omniboxHistoryClearCount = 0
     @ObservationIgnored private var omniboxHistoryRevision = 0
+    @ObservationIgnored private var omniboxHistoryNeedsReload = true
+    @ObservationIgnored private var hasLoadedOmniboxHistory = false
     @ObservationIgnored private var pendingSearchHistoryWrites: [UUID: Task<Void, Never>] = [:]
     public var isFindPresented = false
     public var findText = ""
@@ -312,33 +305,12 @@ public final class BrowserWindowModel: WebEngineEventSink {
     public var openExtensionWindowRequest: (@MainActor (UUID) -> Void)?
     public var openWindowRequest: (@MainActor (_ isPrivate: Bool) -> Void)?
 
-    /// One assistant conversation per browsing window.
-    public let aiChat = AIChatSession()
-    public private(set) var isAIChatPresented = false
-    public var openAIChatWindowRequest: (@MainActor (_ token: UUID) -> Void)?
-    @ObservationIgnored private var aiToolBridge: BrowserAIToolBridge?
-
-    public private(set) var isExternalAgentAccessEnabled = false
-    public private(set) var automaticallyAllowsExternalAgentControl = false
-    var externalAgentServerState: PointMCPServerState = .stopped
-    @ObservationIgnored private var pointMCPServer: PointMCPServer?
-    @ObservationIgnored private var pointMCPRestartTask: Task<Void, Never>?
-    @ObservationIgnored private var pointMCPRestartAttempt = 0
-    @ObservationIgnored private var allowsExternalAgentAccess: Bool
-    @ObservationIgnored private var agentControlReservationID: UUID?
-
-    /// What the assistant is doing to the page right now, for the blue glow
-    /// and the click markers drawn over the web surface.
-    public let agentActivity = AgentActivityCenter()
-    /// The gate the assistant has to pass before anything irreversible.
-    public let agentConsent = AgentConsentCenter()
-
     private let repository: any SessionRepository
     private let sitePermissionRepository: any SitePermissionRepository
     private let browsingHistoryRepository: any BrowsingHistoryRepository
     @ObservationIgnored lazy var extensionManager = BrowserExtensionManager.shared
     @ObservationIgnored private let websiteDataStore: WKWebsiteDataStore
-    private var parser: OmniboxParser
+    @ObservationIgnored private var parser: OmniboxParser
     private let lifecyclePolicy = TabLifecyclePolicy()
     private let physicalMemoryBytes = ProcessInfo.processInfo.physicalMemory
     @ObservationIgnored private let lifecycleLogger = Logger(
@@ -349,13 +321,15 @@ public final class BrowserWindowModel: WebEngineEventSink {
         subsystem: "Browser",
         category: "lifecycle"
     )
-    private var closedTabs: [PersistedTab] = []
-    private var selectionAnchorID: TabID?
-    private var didRestore = false
+    @ObservationIgnored private var closedTabs: [PersistedTab] = []
+    @ObservationIgnored private var selectionAnchorID: TabID?
+    @ObservationIgnored private var didRestore = false
     @ObservationIgnored private var isSessionReady = false
     @ObservationIgnored private var pendingExternalURLs: [URL] = []
     @ObservationIgnored private var toastDismissTask: Task<Void, Never>?
-    private var persistenceTask: Task<Void, Never>?
+    @ObservationIgnored private var persistenceTask: Task<Void, Never>?
+    @ObservationIgnored private var pendingSessionSnapshot: BrowserSessionSnapshot?
+    @ObservationIgnored private var flushSessionImmediately = false
     @ObservationIgnored private var lifecycleTimerTask: Task<Void, Never>?
     @ObservationIgnored private var memoryUsageTask: Task<Void, Never>?
     @ObservationIgnored private var currentBrowserMemoryBytes: UInt64 = 0
@@ -387,8 +361,7 @@ public final class BrowserWindowModel: WebEngineEventSink {
         passkeyAccessManager: PasskeyAccessManager? = nil,
         faviconRepository: FaviconRepository? = nil,
         isPrivate: Bool = false,
-        websiteDataStore: WKWebsiteDataStore? = nil,
-        allowsExternalAgentAccess: Bool = true
+        websiteDataStore: WKWebsiteDataStore? = nil
     ) {
         let storedSearchEngine = UserDefaults.standard
             .string(forKey: "DefaultSearchEngine")
@@ -398,7 +371,6 @@ public final class BrowserWindowModel: WebEngineEventSink {
         self.sitePermissionRepository = sitePermissionRepository
         self.browsingHistoryRepository = browsingHistoryRepository
         self.isPrivate = isPrivate
-        self.allowsExternalAgentAccess = allowsExternalAgentAccess && !isPrivate
         self.websiteDataStore = websiteDataStore
             ?? (isPrivate ? .nonPersistent() : .default())
         self.showsMemoryUsage = UserDefaults.standard.bool(
@@ -406,12 +378,6 @@ public final class BrowserWindowModel: WebEngineEventSink {
         )
         self.isPreviewTipDismissed = UserDefaults.standard.bool(
             forKey: Self.previewTipDismissedKey
-        )
-        self.isExternalAgentAccessEnabled = self.allowsExternalAgentAccess && UserDefaults.standard.bool(
-            forKey: "PointExternalAgentAccessEnabled"
-        )
-        self.automaticallyAllowsExternalAgentControl = UserDefaults.standard.bool(
-            forKey: "PointExternalAgentAutoApproveControl"
         )
         self.searchEngine = storedSearchEngine
         self.parser = parser ?? OmniboxParser(searchEngine: storedSearchEngine)
@@ -516,20 +482,46 @@ public final class BrowserWindowModel: WebEngineEventSink {
 
     public func invalidateOmniboxHistory() {
         omniboxHistoryRevision += 1
+        omniboxHistoryNeedsReload = true
+        hasLoadedOmniboxHistory = false
         omniboxHistory = []
+        omniboxHistoryIndex = OmniboxHistoryIndex()
+        refreshOmniboxSuggestions()
+    }
+
+    func refreshOmniboxHistoryIfNeeded() async {
+        guard omniboxHistoryNeedsReload
+                || !hasLoadedOmniboxHistory
+                || !pendingSearchHistoryWrites.isEmpty
+        else {
+            refreshOmniboxSuggestions()
+            return
+        }
+        await refreshOmniboxHistory()
     }
 
     public func refreshOmniboxHistory() async {
         refreshOmniboxSuggestions()
         guard !isPrivate, omniboxHistoryClearCount == 0 else {
             omniboxHistory = []
+            omniboxHistoryIndex = OmniboxHistoryIndex()
+            hasLoadedOmniboxHistory = false
+            omniboxHistoryNeedsReload = true
+            refreshOmniboxSuggestions()
             return
         }
         let revision = omniboxHistoryRevision
         await finishPendingSearchHistoryWrites()
-        let entries = try? await browsingHistoryRepository.recent(limit: 5_000)
+        let entries = (try? await browsingHistoryRepository.recent(limit: 5_000)) ?? []
+        let index = await Task.detached(priority: .userInitiated) {
+            OmniboxHistoryIndex(entries)
+        }.value
         guard !Task.isCancelled, revision == omniboxHistoryRevision, omniboxHistoryClearCount == 0 else { return }
-        omniboxHistory = entries ?? []
+        omniboxHistory = entries
+        omniboxHistoryIndex = index
+        hasLoadedOmniboxHistory = true
+        omniboxHistoryNeedsReload = false
+        refreshOmniboxSuggestions()
     }
 
     public func activateOmniboxSuggestion(_ suggestion: OmniboxSuggestion) {
@@ -551,6 +543,7 @@ public final class BrowserWindowModel: WebEngineEventSink {
 
     private func recordOmniboxSearch(_ url: URL) {
         guard !isPrivate else { return }
+        omniboxHistoryNeedsReload = true
         let query = omniboxText.split(whereSeparator: \.isWhitespace).joined(separator: " ")
         let repository = browsingHistoryRepository
         let id = UUID()
@@ -601,7 +594,9 @@ public final class BrowserWindowModel: WebEngineEventSink {
                     .sorted { $0.position < $1.position }
                     .map(BrowserTab.init(snapshot:))
                 sanitizeFolderTree()
-                tabs.forEach(loadRestoredFavicon(for:))
+                for tab in tabs {
+                    loadRestoredFavicon(for: tab, allowNetwork: tab.spaceID == selectedSpaceID)
+                }
                 guard !tabs.isEmpty else {
                     sidebarMode = snapshot.sidebarMode
                     isSidebarVisible = snapshot.sidebarMode == .pinned
@@ -619,7 +614,11 @@ public final class BrowserWindowModel: WebEngineEventSink {
                 selectionAnchorID = selectedTabID
                 sidebarMode = snapshot.sidebarMode
                 isSidebarVisible = snapshot.sidebarMode == .pinned
-                activateSelectedTabIfNeeded()
+                if selectedTabID == nil {
+                    newTab()
+                } else {
+                    activateSelectedTabIfNeeded()
+                }
                 markSessionReady()
                 return
             }
@@ -768,6 +767,7 @@ public final class BrowserWindowModel: WebEngineEventSink {
         isBrowsingHistoryPresented = false
         browsingHistoryManagementTask?.cancel()
         browsingHistoryManagementTask = nil
+        browsingHistoryFavicons = [:]
     }
 
     public func openBrowsingHistoryEntry(_ entry: BrowsingHistoryEntry) {
@@ -778,7 +778,11 @@ public final class BrowserWindowModel: WebEngineEventSink {
     public func clearBrowsingHistory() {
         omniboxHistoryRevision += 1
         omniboxHistoryClearCount += 1
+        omniboxHistoryNeedsReload = true
+        hasLoadedOmniboxHistory = false
         omniboxHistory = []
+        omniboxHistoryIndex = OmniboxHistoryIndex()
+        refreshOmniboxSuggestions()
         browsingHistoryManagementTask?.cancel()
         isLoadingBrowsingHistory = true
         browsingHistoryError = nil
@@ -829,9 +833,22 @@ public final class BrowserWindowModel: WebEngineEventSink {
         dismissBrowsingHistory()
         isClearBrowsingDataPresented = false
         presentedSettingsSection = section
+        if let existing = tabs.first(where: { $0.isSettings && $0.spaceID == selectedSpaceID }) {
+            selectTab(existing.id)
+        } else {
+            let settings = BrowserTab(snapshot: PersistedTab(
+                id: TabID(), title: BrowserLocalization.string("settings_title"),
+                url: nil, isPinned: false, spaceID: selectedSpaceID,
+                position: nextPosition(in: nil)
+            ))
+            settings.isSettings = true
+            tabs.append(settings)
+            selectTab(settings.id)
+        }
     }
 
     public func dismissSettings() {
+        if let tab = activeTab, tab.isSettings { closeTab(tab.id) }
         presentedSettingsSection = nil
     }
 
@@ -848,7 +865,11 @@ public final class BrowserWindowModel: WebEngineEventSink {
         if categories.contains(.history) {
             omniboxHistoryClearCount += 1
             omniboxHistoryRevision += 1
+            omniboxHistoryNeedsReload = true
+            hasLoadedOmniboxHistory = false
             omniboxHistory = []
+            omniboxHistoryIndex = OmniboxHistoryIndex()
+            refreshOmniboxSuggestions()
         }
         clearBrowsingDataStatus = nil
 
@@ -1029,13 +1050,16 @@ public final class BrowserWindowModel: WebEngineEventSink {
         selectedTabIDs = Set(selectedTabID.map { [$0] } ?? [])
         selectionAnchorID = selectedTabID
         renamingFolderID = nil
+        for tab in tabs where tab.spaceID == id && tab.favicon == nil {
+            loadRestoredFavicon(for: tab, allowNetwork: true)
+        }
         activateSelectedTabIfNeeded()
         omniboxText = activeTab?.url?.absoluteString ?? ""
         reconcileLifecycle()
         if selectedTabID == nil {
             newTab()
         }
-        persist()
+        persist(syncExtensions: false)
     }
 
     @discardableResult
@@ -1147,7 +1171,7 @@ public final class BrowserWindowModel: WebEngineEventSink {
         guard let index = tabs.firstIndex(where: { $0.id == id }) else { return }
         let removedFolderID = tabs[index].folderID
         let wasSelected = selectedTabID == id
-        closedTabs.insert(tabs[index].snapshot, at: 0)
+        if !tabs[index].isSettings { closedTabs.insert(tabs[index].snapshot, at: 0) }
         closedTabs = Array(closedTabs.prefix(50))
         cancelMediaPermissionRequests(for: id)
         dispose(tab: tabs[index])
@@ -1286,7 +1310,7 @@ public final class BrowserWindowModel: WebEngineEventSink {
         presentNextMediaPermissionIfPossible()
         omniboxText = activeTab?.url?.absoluteString ?? ""
         reconcileLifecycle(now: now)
-        persist()
+        persist(syncExtensions: false)
     }
 
     public func moveTab(_ id: TabID, before targetID: TabID?) {
@@ -1454,8 +1478,9 @@ public final class BrowserWindowModel: WebEngineEventSink {
 
     /// Whether `draggedID` can be paired with the active page in a two-pane workspace.
     public func canCreateSplit(with draggedID: TabID) -> Bool {
-        guard let target = activeTab, target.id != draggedID else { return false }
-        return tab(draggedID) != nil && activeSplitFolderID == nil
+        guard let target = activeTab, !target.isSettings, target.id != draggedID,
+              let dragged = tab(draggedID), !dragged.isSettings else { return false }
+        return activeSplitFolderID == nil
     }
 
     /// The pane a drag ending at `point` would land in, or `nil` when it misses the
@@ -1774,7 +1799,6 @@ public final class BrowserWindowModel: WebEngineEventSink {
     public func dismissOmnibox() {
         isOmniboxPresented = false
         isNewTabComposerPresented = false
-        invalidateOmniboxHistory()
         omniboxSuggestions = []
     }
 
@@ -1822,6 +1846,11 @@ public final class BrowserWindowModel: WebEngineEventSink {
             dismissOmnibox()
         case let .url(url), let .search(url):
             guard let tab = tab(tabID) else { return }
+            if tab.isSettings {
+                tab.isSettings = false
+                presentedSettingsSection = nil
+                tab.title = BrowserLocalization.string("new_tab")
+            }
             let engine = ensureEngine(for: tab)
             tab.pendingNavigationHistoryIndex = nil
             tab.url = url
@@ -1962,239 +1991,10 @@ public final class BrowserWindowModel: WebEngineEventSink {
         isSidebarVisible = false
     }
 
-    // MARK: - AI assistant
-
-    /// Whether the chat should occupy the trailing panel of this window.
-    public var isAIChatPanelVisible: Bool {
-        isAIChatPresented && !aiChat.isDetached
-    }
-
-    public func toggleAIChat() {
-        if isAIChatPanelVisible {
-            dismissAIChat()
-        } else {
-            presentAIChat()
-        }
-    }
-
-    public func presentAIChat() {
-        extensionSidePanel = nil
-        guard previewTab == nil else { return }
-        AIChatSettings.shared.loadAPIKeysIfNeeded()
-        prepareAIChatIfNeeded()
-        aiChat.isDetached = false
-        isAIChatPresented = true
-    }
-
-    public func dismissAIChat() {
-        isAIChatPresented = false
-    }
-
-    /// Moves the conversation into its own window; the panel collapses and the
-    /// same session object keeps streaming there.
-    public func detachAIChat() {
-        prepareAIChatIfNeeded()
-        guard let openAIChatWindowRequest else { return }
-        let token = UUID()
-        aiChat.isDetached = true
-        isAIChatPresented = false
-        AIChatWindowBridge.shared.stage(aiChat, token: token)
-        openAIChatWindowRequest(token)
-    }
-
-    /// Takes the browser back from the assistant mid-task: cancels the turn,
-    /// drops the grant, and answers every pending confirmation with "no".
-    public func stopAgentControl() {
-        aiChat.cancelStreaming()
-        aiToolBridge?.releaseBrowserControl()
-        pointMCPServer?.releaseAllControl()
-    }
-
-    func reserveAgentControl(_ id: UUID) -> Bool {
-        guard agentControlReservationID == nil || agentControlReservationID == id else {
-            return false
-        }
-        agentControlReservationID = id
-        return true
-    }
-
-    func releaseAgentControlReservation(_ id: UUID) {
-        guard agentControlReservationID == id else { return }
-        agentControlReservationID = nil
-    }
-
-    public func startExternalAgentAccessIfNeeded() {
-        guard isExternalAgentAccessEnabled, allowsExternalAgentAccess else { return }
-        startExternalAgentServer()
-    }
-
-    public var hasExternalAgentOwnership: Bool { allowsExternalAgentAccess }
-
-    public func setExternalAgentOwnership(_ ownsAccess: Bool) {
-        guard !isPrivate, allowsExternalAgentAccess != ownsAccess else { return }
-        allowsExternalAgentAccess = ownsAccess
-        isExternalAgentAccessEnabled = UserDefaults.standard.bool(
-            forKey: "PointExternalAgentAccessEnabled"
-        )
-        if ownsAccess, isExternalAgentAccessEnabled {
-            startExternalAgentServer()
-        } else if !ownsAccess {
-            pointMCPRestartTask?.cancel()
-            pointMCPRestartTask = nil
-            pointMCPServer?.stop()
-            pointMCPServer = nil
-        }
-    }
-
-    public func setExternalAgentAccessEnabled(_ enabled: Bool) {
-        guard allowsExternalAgentAccess else { return }
-        isExternalAgentAccessEnabled = enabled
-        UserDefaults.standard.set(enabled, forKey: "PointExternalAgentAccessEnabled")
-        if enabled {
-            startExternalAgentServer()
-        } else {
-            pointMCPRestartTask?.cancel()
-            pointMCPRestartTask = nil
-            pointMCPServer?.stop()
-            pointMCPServer = nil
-        }
-    }
-
-    public func setAutomaticallyAllowsExternalAgentControl(_ enabled: Bool) {
-        guard allowsExternalAgentAccess else { return }
-        automaticallyAllowsExternalAgentControl = enabled
-        UserDefaults.standard.set(enabled, forKey: "PointExternalAgentAutoApproveControl")
-    }
-
-    var pointMCPHelperPath: String {
-        Bundle.main.bundleURL
-            .appending(path: "Contents/Helpers/point-browser-mcp")
-            .path
-    }
-
-    private func startExternalAgentServer() {
-        guard pointMCPServer == nil else { return }
-        let server = PointMCPServer(
-            bridgeFactory: { [weak self] in
-                guard let self else { fatalError("Browser window closed") }
-                return BrowserAIToolBridge(
-                    model: self,
-                    automaticallyApprovesControl: { [weak self] in
-                        self?.automaticallyAllowsExternalAgentControl ?? false
-                    }
-                )
-            },
-            stateHandler: { [weak self] state in
-                self?.externalAgentServerState = state
-                if case .failed = state {
-                    self?.scheduleExternalAgentServerRestart()
-                } else if state == .listening || state == .connected {
-                    self?.pointMCPRestartAttempt = 0
-                }
-            }
-        )
-        pointMCPServer = server
-        server.start()
-    }
-
-    private func scheduleExternalAgentServerRestart() {
-        guard isExternalAgentAccessEnabled, allowsExternalAgentAccess,
-              pointMCPRestartTask == nil else { return }
-        pointMCPRestartAttempt += 1
-        let delay = min(30, 1 << min(pointMCPRestartAttempt - 1, 5))
-        pointMCPRestartTask = Task { @MainActor [weak self] in
-            try? await Task.sleep(for: .seconds(delay))
-            guard !Task.isCancelled, let self,
-                  self.isExternalAgentAccessEnabled,
-                  self.allowsExternalAgentAccess else { return }
-            self.pointMCPServer?.stop()
-            self.pointMCPServer = nil
-            self.pointMCPRestartTask = nil
-            self.startExternalAgentServer()
-        }
-    }
-
-    /// The live web view for a tab, prepared for the agent to work in whether
-    /// or not the person is looking at it.
-    ///
-    /// A tab that is not on screen has no layout size, so every element would
-    /// measure zero and the agent would read the page as empty. Giving the
-    /// view a desktop-sized frame makes WebKit lay the page out properly even
-    /// unhosted, which is what lets the agent work in the background.
-    func webView(for id: TabID) -> WKWebView? {
-        guard let tab = tab(id) else { return nil }
-        let engine = ensureEngine(for: tab)
-        if engine.webView.superview == nil, engine.webView.bounds.width < 8 {
-            engine.webView.frame = CGRect(x: 0, y: 0, width: 1280, height: 900)
-        }
-        // A tab restored from eviction has an engine but no content yet; only
-        // the selected tab gets loaded on activation.
-        if !tab.hasLoadedInitialURL, let url = tab.url {
-            tab.hasLoadedInitialURL = true
-            engine.load(url)
-        }
-        return engine.webView
-    }
-
-    func agentLoad(_ url: URL, in id: TabID) {
-        navigate(tabID: id, to: .url(url))
-    }
-
-    func agentGoBack(in id: TabID) {
-        goBack(tabID: id)
-    }
-
-    private func prepareAIChatIfNeeded() {
-        guard aiToolBridge == nil else { return }
-        let bridge = BrowserAIToolBridge(model: self)
-        aiToolBridge = bridge
-        aiChat.toolExecutor = bridge
-        aiChat.onReattachRequest = { [weak self] in
-            self?.isAIChatPresented = true
-        }
-        aiChat.onStopAgentRequest = { [weak self] in
-            self?.stopAgentControl()
-        }
-        aiChat.onOpenURL = { [weak self] url in
-            // A link in the chat belongs in this browser, not another app.
-            guard ["http", "https"].contains(url.scheme?.lowercased() ?? "") else {
-                return
-            }
-            self?.openAssistantTab(url: url, inBackground: false)
-        }
-    }
-
-    /// Creates a folder with a given name without starting an inline rename,
-    /// used when the chat organizes tabs.
+    /// Opens a tab programmatically (for example from a WebExtension), either in
+    /// the foreground or loading in the background.
     @discardableResult
-    func createNamedFolder(
-        _ name: String,
-        symbolName: String? = nil,
-        containing tabIDs: Set<TabID>
-    ) -> TabFolderID {
-        let id = TabFolderID()
-        folders.append(
-            TabFolder(
-                snapshot: PersistedTabFolder(
-                    id: id,
-                    name: name,
-                    symbolName: symbolName ?? "folder.fill",
-                    spaceID: selectedSpaceID,
-                    position: nextPosition(in: nil)
-                )
-            )
-        )
-        if tabIDs.isEmpty {
-            persist()
-        } else {
-            moveTabs(tabIDs, to: id)
-        }
-        return id
-    }
-
-    /// Opens a tab on behalf of the assistant, marked with the sparkle badge.
-    @discardableResult
-    func openAssistantTab(url: URL, inBackground: Bool, isAICreated: Bool = true) -> BrowserTab {
+    func openTab(url: URL, inBackground: Bool) -> BrowserTab {
         let tab = BrowserTab(
             snapshot: PersistedTab(
                 id: TabID(),
@@ -2202,8 +2002,7 @@ public final class BrowserWindowModel: WebEngineEventSink {
                 url: url,
                 isPinned: false,
                 spaceID: selectedSpaceID,
-                position: nextPosition(in: nil),
-                isAICreated: isAICreated
+                position: nextPosition(in: nil)
             )
         )
         tabs.append(tab)
@@ -2221,13 +2020,14 @@ public final class BrowserWindowModel: WebEngineEventSink {
     }
 
     public func webEngineDidChange(_ session: WebEngineSession) {
-        defer { if !isPrivate { extensionManager.sync(self) } }
         guard let tab = tab(for: session) else { return }
+        var didChangeExtensionMetadata = false
         // History API and fragment navigation update WKWebView.url without didCommit.
         if !session.isLoading,
            let url = session.url, let previous = tab.url, url != previous,
            url.scheme == previous.scheme, url.host == previous.host, url.port == previous.port {
             tab.url = url
+            didChangeExtensionMetadata = true
             if let index = tab.pendingNavigationHistoryIndex {
                 _ = tab.navigationHistory.move(to: index, committedURL: url, title: session.title)
                 tab.pendingNavigationHistoryIndex = nil
@@ -2238,23 +2038,41 @@ public final class BrowserWindowModel: WebEngineEventSink {
             if tab.id == selectedTabID, !isOmniboxPresented { omniboxText = url.absoluteString }
             persist()
         }
-        tab.title = session.title
-        tab.mediaPlayback = session.mediaPlayback
-        tab.progress = session.estimatedProgress
-        tab.isLoading = session.isLoading
+        let nextTitle = session.title
+        if tab.title != nextTitle {
+            tab.title = nextTitle
+            didChangeExtensionMetadata = true
+        }
+        let nextMedia = session.mediaPlayback
+        if tab.mediaPlayback != nextMedia {
+            tab.mediaPlayback = nextMedia
+            didChangeExtensionMetadata = true
+        }
+        let nextProgress = session.estimatedProgress
+        if tab.progress != nextProgress {
+            tab.progress = nextProgress
+        }
+        let nextIsLoading = session.isLoading
+        if tab.isLoading != nextIsLoading {
+            tab.isLoading = nextIsLoading
+            didChangeExtensionMetadata = true
+        }
         if tab.isShowingRestorationPlaceholder,
-           !session.isLoading,
+           !nextIsLoading,
            session.url != nil {
             tab.isShowingRestorationPlaceholder = false
         }
         if session.url == tab.navigationHistory.currentEntry?.url {
-            tab.navigationHistory.updateCurrentTitle(session.title)
+            tab.navigationHistory.updateCurrentTitle(nextTitle)
         }
         updateNavigationAvailability(for: tab, session: session)
         let protection = engineProtectionReasons(for: session)
         if protection != tab.engineProtectionReasons {
             tab.engineProtectionReasons = protection
             reconcileLifecycle()
+        }
+        if !isPrivate, didChangeExtensionMetadata, previewTab?.id != tab.id {
+            extensionManager.syncTab(tab.id, in: self)
         }
     }
 
@@ -2814,12 +2632,18 @@ public final class BrowserWindowModel: WebEngineEventSink {
         let nativeForward = tab.usesPersistedHistoryFallback
             ? false
             : (session?.canGoForward ?? false)
-        tab.canGoBack = tab.navigationHistory.backIndex != nil || nativeBack
-        tab.canGoForward = tab.navigationHistory.forwardIndex != nil || nativeForward
+        let nextCanGoBack = tab.navigationHistory.backIndex != nil || nativeBack
+        if tab.canGoBack != nextCanGoBack {
+            tab.canGoBack = nextCanGoBack
+        }
+        let nextCanGoForward = tab.navigationHistory.forwardIndex != nil || nativeForward
+        if tab.canGoForward != nextCanGoForward {
+            tab.canGoForward = nextCanGoForward
+        }
     }
 
     @discardableResult
-    private func ensureEngine(for tab: BrowserTab) -> WebEngineSession {
+    private func ensureEngine(for tab: BrowserTab, syncExtensions: Bool = true) -> WebEngineSession {
         if let engine = tab.engine { return engine }
         let interval = lifecycleSignposter.beginInterval("Tab restore")
         defer { lifecycleSignposter.endInterval("Tab restore", interval) }
@@ -2835,7 +2659,7 @@ public final class BrowserWindowModel: WebEngineEventSink {
         )
         engine.eventSink = self
         tab.engine = engine
-        if !isPrivate { extensionManager.sync(self) }
+        if !isPrivate, syncExtensions { extensionManager.sync(self) }
         if let interactionState = tab.interactionState {
             tab.hasLoadedInitialURL = engine.restoreInteractionState(interactionState)
             tab.interactionState = nil
@@ -2846,13 +2670,15 @@ public final class BrowserWindowModel: WebEngineEventSink {
     private func activateSelectedTabIfNeeded() {
         defer { if !isPrivate { extensionManager.sync(self) } }
         guard let tab = activeTab else { return }
+        if tab.isSettings { recordTabActivation(tab.id); return }
         recordTabActivation(tab.id)
         expandFolderPath(containing: tab)
-        let engine = ensureEngine(for: tab)
+        let engine = ensureEngine(for: tab, syncExtensions: false)
         if pictureInPictureWindowVisible {
             engine.setAutomaticPictureInPictureVisible(true)
         }
         engine.setMediaPlaybackSuspended(false)
+        tab.hasDetectedUnsavedForm = false
         tab.lifecycleState = .active
         tab.lastInteractionAt = Date()
         tab.evictionGraceUntil = tab.lastInteractionAt.addingTimeInterval(120)
@@ -2863,7 +2689,7 @@ public final class BrowserWindowModel: WebEngineEventSink {
         engine.refreshMediaPlaybackState()
 
         for companion in activeSplitTabs where companion.id != tab.id {
-            let companionEngine = ensureEngine(for: companion)
+            let companionEngine = ensureEngine(for: companion, syncExtensions: false)
             if pictureInPictureWindowVisible {
                 companionEngine.setAutomaticPictureInPictureVisible(true)
             }
@@ -2968,7 +2794,6 @@ public final class BrowserWindowModel: WebEngineEventSink {
     public func stopLifecycleMonitoring() {
         if !isPrivate { extensionManager.unregister(self) }
         acceptsMediaPermissionRequests = false
-        aiChat.cancelStreaming()
         pressureSequence += 1
         sitePermissionManagementTask?.cancel()
         sitePermissionManagementTask = nil
@@ -3050,7 +2875,7 @@ public final class BrowserWindowModel: WebEngineEventSink {
                     isEstimated: estimatedBytes > measuredBytes
                 )
                 reconcileLifecycle(browserMemoryBytes: bytes)
-                try? await Task.sleep(for: .seconds(3))
+                try? await Task.sleep(for: .seconds(showsMemoryUsage ? 3 : 15))
             }
         }
     }
@@ -3125,7 +2950,7 @@ public final class BrowserWindowModel: WebEngineEventSink {
         }
     }
 
-    private func loadRestoredFavicon(for tab: BrowserTab) {
+    private func loadRestoredFavicon(for tab: BrowserTab, allowNetwork: Bool = true) {
         tab.faviconTask?.cancel()
         tab.favicon = nil
 
@@ -3147,6 +2972,7 @@ public final class BrowserWindowModel: WebEngineEventSink {
         tab.faviconTask = Task { @MainActor [weak tab] in
             var image = await repository.cachedImage(for: pageURL)
             if image == nil,
+               allowNetwork,
                let iconURL,
                ["http", "https"].contains(iconURL.scheme?.lowercased() ?? "") {
                 image = await repository.image(for: iconURL, pageURL: pageURL)
@@ -3173,6 +2999,7 @@ public final class BrowserWindowModel: WebEngineEventSink {
         else {
             return
         }
+        omniboxHistoryNeedsReload = true
         let repository = browsingHistoryRepository
         tab.browsingHistoryRecordTask = Task {
             try? await repository.recordVisit(
@@ -3290,9 +3117,23 @@ public final class BrowserWindowModel: WebEngineEventSink {
         alert.runModal()
     }
 
+    /// Releases all live WKWebView instances when a window closes so WebKit
+    /// tears down its WebContent processes promptly.
+    public func closeAllEngines() {
+        stopLifecycleMonitoring()
+        if let previewTab {
+            dispose(tab: previewTab)
+            self.previewTab = nil
+        }
+        for tab in tabs {
+            dispose(tab: tab)
+        }
+    }
+
     private func handleMemoryPressure(_ pressure: MemoryPressureLevel) {
         currentPressure = pressure
         lifecycleLogger.notice("Memory pressure changed; reconciling tabs")
+        WebViewWarmPool.shared.clear(pauseForPressure: true)
         Task {
             await faviconRepository.clearMemoryCache()
         }
@@ -3323,6 +3164,7 @@ public final class BrowserWindowModel: WebEngineEventSink {
         pressureReconcileTask = nil
         reconcileLifecycle(pressure: pressure, mediaStateIsFresh: true)
         if pressure == .critical {
+            pruneOldInteractionStates(keepingMostRecent: 10)
             persist()
         }
 
@@ -3331,7 +3173,17 @@ public final class BrowserWindowModel: WebEngineEventSink {
             try? await Task.sleep(for: .seconds(30))
             guard !Task.isCancelled, let self else { return }
             currentPressure = .normal
+            WebViewWarmPool.shared.resumeAfterPressure()
             reconcileLifecycle()
+        }
+    }
+
+    private func pruneOldInteractionStates(keepingMostRecent limit: Int) {
+        let evictedWithState = tabs
+            .filter { $0.engine == nil && $0.interactionState != nil }
+            .sorted { $0.lastInteractionAt > $1.lastInteractionAt }
+        for tab in evictedWithState.dropFirst(limit) {
+            tab.interactionState = nil
         }
     }
 
@@ -3352,6 +3204,7 @@ public final class BrowserWindowModel: WebEngineEventSink {
 
     private func refreshMediaState(
         for tabIDs: [TabID],
+        timeoutMilliseconds: Int? = nil,
         completion: (@MainActor () -> Void)? = nil
     ) {
         let requestedIDs = Set(tabIDs)
@@ -3363,12 +3216,29 @@ public final class BrowserWindowModel: WebEngineEventSink {
             return
         }
 
+        var didComplete = false
+        var timeoutTask: Task<Void, Never>?
+        let finish: @MainActor () -> Void = {
+            guard !didComplete else { return }
+            didComplete = true
+            timeoutTask?.cancel()
+            completion?()
+        }
+
+        if let timeoutMilliseconds {
+            timeoutTask = Task { @MainActor in
+                try? await Task.sleep(for: .milliseconds(timeoutMilliseconds))
+                guard !Task.isCancelled else { return }
+                finish()
+            }
+        }
+
         var remaining = engines.count
         for engine in engines {
             engine.refreshMediaPlaybackState {
                 remaining -= 1
                 if remaining == 0 {
-                    completion?()
+                    finish()
                 }
             }
         }
@@ -3381,12 +3251,21 @@ public final class BrowserWindowModel: WebEngineEventSink {
         mediaStateIsFresh: Bool = false
     ) {
         let effectivePressure = pressure ?? currentPressure
+        let mode = BrowserTabSleepSettings.currentMode()
+        let excludedDomains = BrowserTabSleepSettings.excludedDomains()
+        let visibleTabIDs = Set(activeSplitTabs.map(\.id)).union(selectedTabID.map { [$0] } ?? [])
         let snapshots = tabs.map { tab in
-            TabLifecycleSnapshot(
+            let isIdleProtected = (mode.protectsPinnedTabsWhenIdle && tab.isPinned)
+                || BrowserTabSleepSettings.isHostExcluded(
+                    tab.url?.host,
+                    excludedDomains: excludedDomains
+                )
+            return TabLifecycleSnapshot(
                 id: tab.id,
                 state: tab.lifecycleState,
                 lastInteractionAt: tab.lastInteractionAt,
-                protection: protectionReasons(for: tab, now: now)
+                protection: protectionReasons(for: tab, now: now, visibleTabIDs: visibleTabIDs),
+                isIdleEvictionProtected: isIdleProtected
             )
         }
         let actions = lifecyclePolicy.actions(
@@ -3398,7 +3277,10 @@ public final class BrowserWindowModel: WebEngineEventSink {
             browserMemoryBytes: browserMemoryBytes ?? currentBrowserMemoryBytes,
             pressure: effectivePressure,
             thermalState: currentThermalState,
-            applicationIsActive: applicationIsActive
+            applicationIsActive: applicationIsActive,
+            idleEvictionTimeout: mode.idleEvictionTimeout,
+            hotBackgroundTabCount: mode.hotBackgroundTabCount,
+            evictOnWarning: mode.evictsOnWarningPressure
         )
 
         let evictionIDs = actions.compactMap { action -> TabID? in
@@ -3406,7 +3288,7 @@ public final class BrowserWindowModel: WebEngineEventSink {
             return id
         }
         if !mediaStateIsFresh, !evictionIDs.isEmpty {
-            refreshMediaState(for: evictionIDs) { [weak self] in
+            refreshMediaState(for: evictionIDs, timeoutMilliseconds: 250) { [weak self] in
                 self?.reconcileLifecycle(
                     pressure: effectivePressure,
                     browserMemoryBytes: browserMemoryBytes,
@@ -3423,7 +3305,7 @@ public final class BrowserWindowModel: WebEngineEventSink {
             case let .resume(id):
                 resume(tabID: id)
             case let .evict(id):
-                evict(tabID: id)
+                evict(tabID: id, allowFormCheck: effectivePressure != .critical)
             }
         }
     }
@@ -3444,15 +3326,27 @@ public final class BrowserWindowModel: WebEngineEventSink {
         tab.lifecycleState = tab.id == selectedTabID ? .active : .liveBackground
     }
 
-    private func evict(tabID: TabID) {
+    private func evict(tabID: TabID, allowFormCheck: Bool = false) {
         guard let tab = tab(tabID), !isVisibleSplitTab(tab.id) else { return }
-        guard canEvict(tab) else { return }
-        finalizeEviction(tab)
+        guard canEvict(tab, ignoreUnsavedForm: !allowFormCheck) else { return }
+        guard allowFormCheck, let engine = tab.engine else {
+            finalizeEviction(tab, ignoreUnsavedForm: !allowFormCheck)
+            return
+        }
+        Task { @MainActor [weak self, weak tab] in
+            let hasUnsaved = await engine.hasUnsavedUserInput(timeoutMilliseconds: 150)
+            guard let self, let tab, tab.engine === engine else { return }
+            if hasUnsaved {
+                tab.hasDetectedUnsavedForm = true
+                return
+            }
+            self.finalizeEviction(tab, ignoreUnsavedForm: false)
+        }
     }
 
-    private func finalizeEviction(_ tab: BrowserTab) {
+    private func finalizeEviction(_ tab: BrowserTab, ignoreUnsavedForm: Bool = false) {
         guard !isVisibleSplitTab(tab.id),
-              canEvict(tab)
+              canEvict(tab, ignoreUnsavedForm: ignoreUnsavedForm)
         else { return }
         let interval = lifecycleSignposter.beginInterval("Tab eviction")
         defer { lifecycleSignposter.endInterval("Tab eviction", interval) }
@@ -3463,12 +3357,12 @@ public final class BrowserWindowModel: WebEngineEventSink {
                 tab.title = engine.title
             }
             tab.interactionState = engine.captureInteractionState()
-            engine.setMediaPlaybackSuspended(false)
             engine.invalidate()
         }
         tab.engine = nil
         tab.mediaPlayback = nil
         tab.engineProtectionReasons = []
+        tab.hasDetectedUnsavedForm = false
         tab.lifecycleState = .evicted
         tab.isLoading = false
         tab.progress = 0
@@ -3476,16 +3370,18 @@ public final class BrowserWindowModel: WebEngineEventSink {
         lifecycleLogger.debug("Evicted a background tab")
     }
 
-    private func canEvict(_ tab: BrowserTab) -> Bool {
+    private func canEvict(_ tab: BrowserTab, ignoreUnsavedForm: Bool = false) -> Bool {
         var reasons = protectionReasons(for: tab, now: Date())
         reasons.remove(.gracePeriod)
+        if ignoreUnsavedForm {
+            reasons.remove(.unsavedForm)
+        }
         return reasons.isEmpty
     }
 
     private func dispose(tab: BrowserTab) {
         tab.faviconTask?.cancel()
         tab.interactionState = nil
-        tab.engine?.setMediaPlaybackSuspended(false)
         tab.engine?.invalidate()
         tab.engine = nil
         tab.mediaPlayback = nil
@@ -3493,16 +3389,15 @@ public final class BrowserWindowModel: WebEngineEventSink {
 
     private func protectionReasons(
         for tab: BrowserTab,
-        now: Date
+        now: Date,
+        visibleTabIDs: Set<TabID>? = nil
     ) -> TabProtectionReason {
         var reasons = tab.engineProtectionReasons
-        if isVisibleSplitTab(tab.id) {
+        if visibleTabIDs?.contains(tab.id) ?? isVisibleSplitTab(tab.id) {
             reasons.insert(.active)
         }
-        // Evicting the tab the agent is working in would discard the page
-        // mid-task and reload it under the agent's feet.
-        if agentActivity.controlledTabID == tab.id {
-            reasons.insert(.active)
+        if tab.hasDetectedUnsavedForm {
+            reasons.insert(.unsavedForm)
         }
         if now < tab.evictionGraceUntil {
             reasons.insert(.gracePeriod)
@@ -3907,22 +3802,36 @@ public final class BrowserWindowModel: WebEngineEventSink {
         }
     }
 
-    private func persist() {
-        if !isPrivate { extensionManager.sync(self) }
+    public func flushSession() async {
+        flushSessionImmediately = true
+        await persistenceTask?.value
+        flushSessionImmediately = false
+    }
+
+    private func persist(syncExtensions: Bool = true) {
+        if !isPrivate, syncExtensions { extensionManager.sync(self) }
         guard !isPrivate else { return }
         let snapshot = BrowserSessionSnapshot(
             selectedTabID: selectedTabID,
             selectedSpaceID: selectedSpaceID,
             sidebarMode: sidebarMode,
-            tabs: tabs.map(\.snapshot),
+            tabs: tabs.filter { !$0.isSettings }.map(\.snapshot),
             folders: folders.map(\.snapshot),
             spaces: spaces.map(\.snapshot)
         )
-        let repository = repository
-        let previousSave = persistenceTask
+        pendingSessionSnapshot = snapshot
+        guard persistenceTask == nil else { return }
         persistenceTask = Task {
-            await previousSave?.value
-            try? await repository.save(snapshot)
+            while let snapshot = pendingSessionSnapshot {
+                if !flushSessionImmediately {
+                    try? await Task.sleep(for: .milliseconds(150))
+                }
+                guard let latest = pendingSessionSnapshot else { break }
+                pendingSessionSnapshot = nil
+                try? await repository.save(latest)
+                _ = snapshot
+            }
+            persistenceTask = nil
         }
     }
 }

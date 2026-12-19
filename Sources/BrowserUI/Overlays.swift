@@ -149,7 +149,7 @@ struct OmniboxOverlay: View {
         .task {
             await Task.yield()
             isFocused = true
-            await model.refreshOmniboxHistory()
+            await model.refreshOmniboxHistoryIfNeeded()
         }
         .onReceive(NotificationCenter.default.publisher(for: BrowserWindowModel.omniboxHistoryClearedNotification)) { _ in
             model.invalidateOmniboxHistory()
@@ -247,15 +247,9 @@ private struct OmniboxSuggestionIcon: View {
             loadedOrigin = nil
             guard let pageURL, let origin, matchingTab?.favicon == nil else { return }
             let repository = model.faviconRepository
-            var image = await repository.cachedImage(for: pageURL)
-            if image == nil {
-                let iconURL = matchingTab?.faviconURL
-                    ?? URL(string: "/favicon.ico", relativeTo: pageURL)?.absoluteURL
-                if let iconURL, ["http", "https"].contains(iconURL.scheme?.lowercased() ?? "") {
-                    image = await repository.image(for: iconURL, pageURL: pageURL)
-                }
-            }
-            guard !Task.isCancelled, let image else { return }
+            guard let image = await repository.cachedImage(for: pageURL),
+                  !Task.isCancelled
+            else { return }
             loadedImage = NSImage(cgImage: image, size: NSSize(width: image.width, height: image.height))
             loadedOrigin = origin
         }

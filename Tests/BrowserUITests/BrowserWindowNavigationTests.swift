@@ -8,6 +8,52 @@ import Testing
 @MainActor
 struct BrowserWindowNavigationTests {
     @Test
+    func settingsOpenAsReusableTab() {
+        let model = makeModel()
+        let first = open(URL(string: "https://first.example")!, in: model)
+        model.presentSettings()
+        let settings = model.selectedTabID
+        #expect(settings != first)
+        #expect(model.activeTab?.isSettings == true)
+        model.selectTab(first)
+        #expect(model.activeTab?.isSettings == false)
+        model.presentSettings(.performance)
+        #expect(model.selectedTabID == settings)
+        #expect(model.presentedSettingsSection == .performance)
+        model.dismissSettings()
+        #expect(model.selectedTabID == first)
+    }
+
+    @Test
+    func settingsCannotBeAddedToSplitInEitherDirection() {
+        let model = makeModel()
+        let page = open(URL(string: "https://first.example")!, in: model)
+        model.presentSettings()
+        let settings = model.selectedTabID!
+        #expect(!model.canCreateSplit(with: page))
+        model.selectTab(page)
+        #expect(!model.canCreateSplit(with: settings))
+    }
+
+    @Test
+    func restoringEmptySelectedSpaceOpensNewTabComposer() async throws {
+        let repository = InMemorySessionRepository(persistsWithinLifetime: true)
+        let emptySpace = TabSpaceID()
+        let snapshot = BrowserSessionSnapshot(
+            selectedTabID: TabID(), selectedSpaceID: emptySpace, sidebarMode: .pinned,
+            tabs: [PersistedTab(id: TabID(), title: "Page", url: URL(string: "https://first.example")!, isPinned: false, spaceID: .default, position: 1024)],
+            spaces: [.default, PersistedTabSpace(id: emptySpace, name: "Empty", position: 2048)]
+        )
+        try await repository.save(snapshot)
+        let model = BrowserWindowModel(repository: repository,
+            sitePermissionRepository: InMemorySitePermissionRepository(),
+            browsingHistoryRepository: InMemoryBrowsingHistoryRepository(), isPrivate: true)
+        await model.restoreSession()
+        #expect(model.selectedSpaceID == emptySpace)
+        #expect(model.isComposingNewTab)
+    }
+
+    @Test
     func closingSelectedTabReturnsToMostRecentlyActiveTab() {
         let model = makeModel()
         let first = open(URL(string: "https://first.example")!, in: model)

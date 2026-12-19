@@ -192,17 +192,106 @@ struct TabLifecyclePolicyTests {
         #expect(actions == [.resume(selected)])
     }
 
+    @Test("Balanced memory saver keeps hot MRU background tabs and evicts older idle tabs")
+    func balancedIdleEvictionKeepsHotSet() {
+        let policy = TabLifecyclePolicy()
+        let active = TabID()
+        let coldIdle = TabID()
+        let coldPinned = TabID()
+        let coldDirty = TabID()
+        let hot1 = TabID()
+        let hot2 = TabID()
+        let hot3 = TabID()
+        let hot4 = TabID()
+        let tabs = [
+            snapshot(active, .active, age: 0, protection: .active),
+            snapshot(coldIdle, .liveBackground, age: 900),
+            snapshot(coldPinned, .liveBackground, age: 950, isIdleEvictionProtected: true),
+            snapshot(coldDirty, .liveBackground, age: 920, protection: .unsavedForm),
+            snapshot(hot1, .liveBackground, age: 800),
+            snapshot(hot2, .liveBackground, age: 700),
+            snapshot(hot3, .liveBackground, age: 650),
+            snapshot(hot4, .liveBackground, age: 620)
+        ]
+
+        let mode = TabMemorySaverMode.balanced
+        let actions = policy.actions(
+            for: tabs,
+            selectedTabID: active,
+            now: now,
+            physicalMemoryBytes: 16 * gibibyte,
+            browserMemoryBytes: 2 * gibibyte,
+            pressure: .normal,
+            thermalState: .nominal,
+            applicationIsActive: true,
+            idleEvictionTimeout: mode.idleEvictionTimeout,
+            hotBackgroundTabCount: mode.hotBackgroundTabCount,
+            evictOnWarning: mode.evictsOnWarningPressure
+        )
+
+        #expect(actions.contains(.evict(coldIdle)))
+        #expect(!actions.contains(.evict(coldPinned)))
+        #expect(!actions.contains(.evict(coldDirty)))
+        #expect(!actions.contains(.evict(hot1)))
+        #expect(!actions.contains(.evict(hot4)))
+    }
+
+    @Test("Warning pressure evicts cold background tab even below memory budget")
+    func warningEvictsColdTab() {
+        let policy = TabLifecyclePolicy()
+        let active = TabID()
+        let cold = TabID()
+        let hot1 = TabID()
+        let hot2 = TabID()
+        let tabs = [
+            snapshot(active, .active, age: 0, protection: .active),
+            snapshot(cold, .liveBackground, age: 120),
+            snapshot(hot1, .liveBackground, age: 60),
+            snapshot(hot2, .liveBackground, age: 30)
+        ]
+
+        let actions = policy.actions(
+            for: tabs,
+            selectedTabID: active,
+            now: now,
+            physicalMemoryBytes: 16 * gibibyte,
+            browserMemoryBytes: 2 * gibibyte,
+            pressure: .warning,
+            thermalState: .nominal,
+            applicationIsActive: true,
+            idleEvictionTimeout: 600,
+            hotBackgroundTabCount: 2,
+            evictOnWarning: true
+        )
+
+        #expect(actions.contains(.evict(cold)))
+        #expect(!actions.contains(.evict(hot1)))
+        #expect(!actions.contains(.evict(hot2)))
+    }
+
+    @Test("Host exclusion matches exact domain and subdomains")
+    func hostExclusionMatching() {
+        let excluded: Set<String> = ["figma.com", "web.telegram.org"]
+        #expect(BrowserTabSleepSettings.isHostExcluded("figma.com", excludedDomains: excluded))
+        #expect(BrowserTabSleepSettings.isHostExcluded("www.figma.com", excludedDomains: excluded))
+        #expect(BrowserTabSleepSettings.isHostExcluded("web.telegram.org", excludedDomains: excluded))
+        #expect(!BrowserTabSleepSettings.isHostExcluded("notfigma.com", excludedDomains: excluded))
+        #expect(!BrowserTabSleepSettings.isHostExcluded("example.com", excludedDomains: excluded))
+    }
+
     private func snapshot(
         _ id: TabID,
         _ state: TabLifecycleState,
         age: TimeInterval,
-        protection: TabProtectionReason = []
+        protection: TabProtectionReason = [],
+        isIdleEvictionProtected: Bool = false
     ) -> TabLifecycleSnapshot {
         TabLifecycleSnapshot(
             id: id,
             state: state,
             lastInteractionAt: now.addingTimeInterval(-age),
-            protection: protection
+            protection: protection,
+            isIdleEvictionProtected: isIdleEvictionProtected
         )
     }
 }

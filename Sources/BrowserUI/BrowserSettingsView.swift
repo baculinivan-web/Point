@@ -1,5 +1,4 @@
 import AppKit
-import BrowserAI
 import BrowserCore
 import BrowserEngine
 import SwiftUI
@@ -7,8 +6,6 @@ import SwiftUI
 public enum BrowserSettingsSection: String, CaseIterable, Identifiable {
     case general
     case appearance
-    case assistant
-    case agents
     case performance
     case extensions
 
@@ -22,8 +19,6 @@ public enum BrowserSettingsSection: String, CaseIterable, Identifiable {
         switch self {
         case .general: "gearshape"
         case .appearance: "paintpalette"
-        case .assistant: "sparkles"
-        case .agents: "network"
         case .performance: "memorychip"
         case .extensions: "puzzlepiece.extension"
         }
@@ -34,8 +29,10 @@ public struct BrowserSettingsView: View {
     @Bindable private var model: BrowserWindowModel
     @AppStorage(BrowserMemoryLimitSettings.defaultsKey)
     private var memoryLimitFraction = BrowserMemoryLimitSettings.defaultFraction
-    @Bindable private var aiSettings = AIChatSettings.shared
-    @Bindable private var memories = AIMemoryStore.shared
+    @AppStorage(BrowserTabSleepSettings.modeDefaultsKey)
+    private var tabSleepModeRaw = BrowserTabSleepSettings.defaultMode.rawValue
+    @AppStorage(BrowserTabSleepSettings.excludedDomainsDefaultsKey)
+    private var tabSleepExcludedDomains = ""
     @Bindable private var adBlock = AdBlockController.shared
 
     @State private var isDefaultBrowser = false
@@ -43,7 +40,6 @@ public struct BrowserSettingsView: View {
     @State private var defaultBrowserError: String?
     @State private var isCheckingForUpdates = false
     @State private var updateCheckStatus: BrowserManualUpdate.CheckStatus?
-    @State private var didCopyMCPCommand = false
 
     private let physicalMemoryBytes = ProcessInfo.processInfo.physicalMemory
 
@@ -64,15 +60,7 @@ public struct BrowserSettingsView: View {
                 selectedSettings
             }
         }
-        .browserTintedGlass(
-            cornerRadius: 22,
-            tint: Color(nsColor: .windowBackgroundColor).opacity(0.08)
-        )
-        .overlay {
-            RoundedRectangle(cornerRadius: 22, style: .continuous)
-                .stroke(.primary.opacity(0.10), lineWidth: 1)
-        }
-        .shadow(color: .black.opacity(0.28), radius: 30, y: 14)
+        .background(Color(nsColor: .windowBackgroundColor))
         .onExitCommand { model.dismissSettings() }
         .onAppear(perform: refreshDefaultBrowserStatus)
         .onReceive(
@@ -166,10 +154,6 @@ public struct BrowserSettingsView: View {
             generalSettings
         case .appearance:
             appearanceSettings
-        case .assistant:
-            assistantSettings
-        case .agents:
-            agentSettings
         case .performance:
             performanceSettings
         case .extensions:
@@ -286,117 +270,35 @@ public struct BrowserSettingsView: View {
         .settingsFormStyle()
     }
 
-    private var assistantSettings: some View {
-        Form {
-            Section(BrowserLocalization.string("ai_settings_section")) {
-                Text(BrowserLocalization.string("ai_settings_detail"))
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-
-                Picker(
-                    BrowserLocalization.string("ai_settings_provider"),
-                    selection: $aiSettings.provider
-                ) {
-                    ForEach(AIProviderKind.allCases) { kind in
-                        Text(kind.displayName).tag(kind)
-                    }
-                }
-
-                switch aiSettings.provider {
-                case .anthropic:
-                    SecureField(
-                        BrowserLocalization.string("ai_settings_api_key"),
-                        text: $aiSettings.anthropicAPIKey,
-                        prompt: Text(verbatim: "sk-ant-…")
-                    )
-                    Picker(
-                        BrowserLocalization.string("ai_settings_model"),
-                        selection: $aiSettings.anthropicModel
-                    ) {
-                        ForEach(AnthropicProvider.availableModels, id: \.self) { model in
-                            Text(model).tag(model)
-                        }
-                    }
-                case .openAICompatible:
-                    SecureField(
-                        BrowserLocalization.string("ai_settings_api_key"),
-                        text: $aiSettings.openAIAPIKey,
-                        prompt: Text(verbatim: "sk-…")
-                    )
-                    TextField(
-                        BrowserLocalization.string("ai_settings_base_url"),
-                        text: $aiSettings.openAIBaseURLText
-                    )
-                    TextField(
-                        BrowserLocalization.string("ai_settings_model"),
-                        text: $aiSettings.openAIModel
-                    )
-                case .ollama:
-                    AIOllamaStatusView()
-                }
-
-                Toggle(
-                    BrowserLocalization.string("ai_settings_share_page"),
-                    isOn: $aiSettings.includesPageContext
-                )
-                .disabled(!model.hasExternalAgentOwnership)
-
-                if !model.hasExternalAgentOwnership {
-                    Label(
-                        BrowserLocalization.string("agent_settings_owner_window"),
-                        systemImage: "macwindow"
-                    )
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                }
-
-                LabeledContent(
-                    BrowserLocalization.string("ai_settings_context_limit")
-                ) {
-                    TextField(
-                        BrowserLocalization.string("ai_settings_context_limit"),
-                        value: $aiSettings.contextLimitOverride,
-                        format: .number
-                    )
-                    .labelsHidden()
-                    .frame(width: 90)
-                }
-                Text(BrowserLocalization.string("ai_settings_context_limit_detail"))
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-
-            Section(BrowserLocalization.string("ai_settings_memory")) {
-                Text(BrowserLocalization.string("ai_settings_memory_detail"))
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-
-                LabeledContent(
-                    BrowserLocalization.string(
-                        "ai_settings_memory_count",
-                        memories.memories.count
-                    )
-                ) {
-                    Button(
-                        BrowserLocalization.string("ai_settings_memory_clear"),
-                        role: .destructive
-                    ) {
-                        memories.forgetAll()
-                    }
-                    .disabled(memories.isEmpty)
-                }
-            }
-        }
-        .settingsFormStyle()
-        .onAppear { aiSettings.loadAPIKeysIfNeeded() }
+    private var tabSleepMode: Binding<TabMemorySaverMode> {
+        Binding(
+            get: { TabMemorySaverMode(rawValue: tabSleepModeRaw) ?? BrowserTabSleepSettings.defaultMode },
+            set: { tabSleepModeRaw = $0.rawValue }
+        )
     }
 
     private var performanceSettings: some View {
         Form {
             Section(BrowserLocalization.string("memory_management")) {
+                Picker("Экономия памяти вкладок", selection: tabSleepMode) {
+                    Text("Сбалансированный (4 активные + сон 10 мин)").tag(TabMemorySaverMode.balanced)
+                    Text("Экономия памяти (2 активные + сон 5 мин)").tag(TabMemorySaverMode.aggressive)
+                    Text("Выкл (только по лимиту RAM)").tag(TabMemorySaverMode.off)
+                }
+
+                Text("Неактивные вкладки выгружаются из памяти с сохранением скролла и истории. Закреплённые вкладки (в сбалансированном режиме), медиа и страницы с несохранённым вводом защищены.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+
+                if tabSleepMode.wrappedValue != .off {
+                    TextField(
+                        "Не усыплять сайты (через запятую)",
+                        text: $tabSleepExcludedDomains,
+                        prompt: Text(verbatim: "web.telegram.org, figma.com, docs.google.com")
+                    )
+                }
+
                 LabeledContent(BrowserLocalization.string("memory_limit")) {
                     Text(memoryLimitFraction, format: .percent.precision(.fractionLength(0)))
                         .monospacedDigit()
@@ -424,134 +326,6 @@ public struct BrowserSettingsView: View {
             }
         }
         .settingsFormStyle()
-    }
-
-    private var agentSettings: some View {
-        Form {
-            Section {
-                Toggle(
-                    BrowserLocalization.string("agent_settings_enable_local"),
-                    isOn: Binding(
-                        get: { model.isExternalAgentAccessEnabled },
-                        set: { enabled in
-                            model.setExternalAgentAccessEnabled(enabled)
-                            if enabled {
-                                AgentConsentNotifier.prepare()
-                            }
-                        }
-                    )
-                )
-
-                Text(BrowserLocalization.string("agent_settings_local_detail"))
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-
-                if model.isExternalAgentAccessEnabled {
-                    Toggle(
-                        BrowserLocalization.string("agent_settings_auto_approve"),
-                        isOn: Binding(
-                            get: { model.automaticallyAllowsExternalAgentControl },
-                            set: { model.setAutomaticallyAllowsExternalAgentControl($0) }
-                        )
-                    )
-
-                    Text(BrowserLocalization.string("agent_settings_auto_approve_detail"))
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-
-                    LabeledContent(BrowserLocalization.string("agent_settings_status")) {
-                        Label(agentStatusText, systemImage: agentStatusSymbol)
-                            .foregroundStyle(agentStatusColor)
-                    }
-
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text(BrowserLocalization.string("agent_settings_command"))
-                            .font(.caption.weight(.medium))
-                        Text(model.pointMCPHelperPath)
-                            .font(.system(.caption, design: .monospaced))
-                            .textSelection(.enabled)
-                            .padding(10)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .background(.primary.opacity(0.055), in: RoundedRectangle(cornerRadius: 8))
-                        Button {
-                            NSPasteboard.general.clearContents()
-                            NSPasteboard.general.setString(model.pointMCPHelperPath, forType: .string)
-                            didCopyMCPCommand = true
-                            Task { @MainActor in
-                                try? await Task.sleep(for: .seconds(1.5))
-                                didCopyMCPCommand = false
-                            }
-                        } label: {
-                            Label(
-                                BrowserLocalization.string(
-                                    didCopyMCPCommand ? "agent_settings_copied" : "agent_settings_copy"
-                                ),
-                                systemImage: didCopyMCPCommand ? "checkmark" : "doc.on.doc"
-                            )
-                        }
-                    }
-                }
-            } header: {
-                Text(BrowserLocalization.string("agent_settings_local"))
-            }
-
-            Section {
-                Label(
-                    BrowserLocalization.string("agent_settings_coming_soon"),
-                    systemImage: "clock.badge"
-                )
-                .font(.callout.weight(.medium))
-
-                Text(BrowserLocalization.string("agent_settings_remote_detail"))
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            } header: {
-                Text(BrowserLocalization.string("agent_settings_remote"))
-            }
-
-            Section {
-                Label(
-                    BrowserLocalization.string("agent_settings_safety_detail"),
-                    systemImage: "hand.raised.fill"
-                )
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-            } header: {
-                Text(BrowserLocalization.string("agent_settings_safety"))
-            }
-        }
-        .settingsFormStyle()
-    }
-
-    private var agentStatusText: String {
-        switch model.externalAgentServerState {
-        case .stopped: BrowserLocalization.string("agent_settings_status_stopped")
-        case .listening: BrowserLocalization.string("agent_settings_status_ready")
-        case .connected: BrowserLocalization.string("agent_settings_status_connected")
-        case .failed: BrowserLocalization.string("agent_settings_status_failed")
-        }
-    }
-
-    private var agentStatusSymbol: String {
-        switch model.externalAgentServerState {
-        case .connected: "checkmark.circle.fill"
-        case .listening: "circle.fill"
-        case .failed: "exclamationmark.triangle.fill"
-        case .stopped: "circle"
-        }
-    }
-
-    private var agentStatusColor: Color {
-        switch model.externalAgentServerState {
-        case .connected: .green
-        case .listening: .blue
-        case .failed: .red
-        case .stopped: .secondary
-        }
     }
 
     private var formattedMemoryLimit: String {
