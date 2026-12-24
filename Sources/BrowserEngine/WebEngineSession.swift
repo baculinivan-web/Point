@@ -31,10 +31,12 @@ public protocol WebEngineEventSink: AnyObject {
     )
     func webEngineRequestedClose(_ session: WebEngineSession)
     func webEngine(_ session: WebEngineSession, requestsConfigurationChangeFor request: URLRequest) -> Bool
+    func webEngine(_ session: WebEngineSession, didRequestSideAppContext context: SideAppPageContext)
 }
 
 public extension WebEngineEventSink {
     func webEngine(_ session: WebEngineSession, requestsConfigurationChangeFor request: URLRequest) -> Bool { false }
+    func webEngine(_ session: WebEngineSession, didRequestSideAppContext context: SideAppPageContext) {}
 }
 
 public struct WebMediaPlayback: Equatable, Sendable {
@@ -70,6 +72,8 @@ public final class WebEngineSession: NSObject {
     private var pictureInPictureRequestInFlight = false
     private var pictureInPictureShouldBeVisible = false
     private var pictureInPictureRestoreTask: Task<Void, Never>?
+    private let isSideApp: Bool
+    private var desiredSideAppContextButton: SideAppContextButtonConfig?
 
     private struct VideoFrame {
         let frameInfo: WKFrameInfo
@@ -135,13 +139,16 @@ public final class WebEngineSession: NSObject {
         websiteDataStore: WKWebsiteDataStore? = nil,
         downloadManager: DownloadManager? = nil,
         webExtensionController: WKWebExtensionController? = nil,
-        initialURL: URL? = nil
+        initialURL: URL? = nil,
+        isSideApp: Bool = false
     ) {
         self.tabID = tabID
         self.downloadManager = downloadManager
-        let context = initialURL.flatMap { webExtensionController?.extensionContext(for: $0) }
+        self.isSideApp = isSideApp
+        let context = isSideApp ? nil : initialURL.flatMap { webExtensionController?.extensionContext(for: $0) }
         extensionBaseURL = context?.baseURL
-        let canReuseWarmWebView = context == nil
+        let canReuseWarmWebView = !isSideApp
+            && context == nil
             && suppliedConfiguration == nil
             && (websiteDataStore == nil || websiteDataStore === WKWebsiteDataStore.default())
         if canReuseWarmWebView,
@@ -152,7 +159,10 @@ public final class WebEngineSession: NSObject {
         } else {
             let configuration = context?.webViewConfiguration ?? suppliedConfiguration
                 ?? Self.makeConfiguration(websiteDataStore: websiteDataStore)
-            configuration.webExtensionController = webExtensionController
+            if !isSideApp {
+                configuration.webExtensionController = webExtensionController
+                SideAppContextDispatcher.shared.install(on: configuration.userContentController)
+            }
             VideoPictureInPictureDispatcher.shared.install(on: configuration.userContentController)
             webView = WKWebView(frame: .zero, configuration: configuration)
         }
@@ -161,6 +171,9 @@ public final class WebEngineSession: NSObject {
 
         AdBlockController.shared.register(webView.configuration.userContentController)
         VideoPictureInPictureDispatcher.shared.register(self, for: webView)
+        if !isSideApp {
+            SideAppContextDispatcher.shared.register(self, for: webView)
+        }
 
         webView.navigationDelegate = self
         webView.uiDelegate = self
@@ -220,7 +233,9 @@ public final class WebEngineSession: NSObject {
         webView.uiDelegate = nil
         webView.removeFromSuperview()
         VideoPictureInPictureDispatcher.shared.unregister(webView)
+        SideAppContextDispatcher.shared.unregister(webView)
         videoFrames.removeAll()
+        desiredSideAppContextButton = nil
         eventSink = nil
     }
 
@@ -528,6 +543,145 @@ public final class WebEngineSession: NSObject {
         }
     }
 
+    /// Mounts or removes the isolated Shadow DOM page-context button in the main frame.
+    public func setSideAppContextButton(_ config: SideAppContextButtonConfig?) {
+        guard !isSideApp else { return }
+        desiredSideAppContextButton = config
+        applySideAppContextButtonIfNeeded()
+    }
+
+    public func showSideAppContextFeedback(state: String, label: String) {
+        guard !isSideApp else { return }
+        let world = WKContentWorld.world(name: SideAppContextScript.contentWorldName)
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            _ = try? await webView.callAsyncJavaScript(
+                SideAppContextScript.feedbackCallScript,
+                arguments: ["state": state, "label": label],
+                in: nil,
+                contentWorld: world
+            )
+        }
+    }
+
+    public func extractSideAppPageContext(
+        maxSelectionLength: Int = 8_000,
+        maxMainTextLength: Int = 12_000
+    ) async -> SideAppPageContext? {
+        guard let currentURL = webView.url,
+              ["http", "https"].contains(currentURL.scheme?.lowercased() ?? "")
+        else { return nil }
+        let world = WKContentWorld.world(name: SideAppContextScript.contentWorldName)
+        let raw = try? await webView.callAsyncJavaScript(
+            SideAppContextScript.extractContextCallScript,
+            arguments: [
+                "maxSelectionLength": maxSelectionLength,
+                "maxMainTextLength": maxMainTextLength
+            ],
+            in: nil,
+            contentWorld: world
+        )
+        if let dict = raw as? [String: Any],
+           let parsed = parseSideAppPageContext(dict, fallbackURL: currentURL) {
+            return parsed
+        }
+        let fallbackText = await extractPageText(limit: maxMainTextLength)
+        return SideAppPageContext(
+            title: title,
+            url: currentURL,
+            selectedText: nil,
+            mainText: fallbackText,
+            metaDescription: nil
+        )
+    }
+
+    public func injectSideAppPrompt(
+        _ text: String,
+        provider: SideAppAIProvider?
+    ) async -> SideAppContextInjectionResult {
+        let selectors = provider?.primaryComposerSelectors ?? []
+        let raw = try? await webView.callAsyncJavaScript(
+            SideAppChatbotInjector.injectScript,
+            arguments: [
+                "text": text,
+                "selectors": selectors
+            ],
+            in: nil,
+            contentWorld: .page
+        )
+        guard let dict = raw as? [String: Any] else {
+            return .fallbackRequired(reason: "evaluation_failed")
+        }
+        if dict["inserted"] as? Bool == true {
+            return .inserted(
+                strategy: (dict["strategy"] as? String) ?? "unknown",
+                matchedSelector: dict["matchedSelector"] as? String
+            )
+        }
+        return .fallbackRequired(
+            reason: (dict["reason"] as? String) ?? "unknown"
+        )
+    }
+
+    fileprivate func receiveSideAppContextMessage(_ message: WKScriptMessage) {
+        guard !isSideApp,
+              message.frameInfo.isMainFrame,
+              let body = message.body as? [String: Any],
+              body["type"] as? String == "sendContext",
+              let context = parseSideAppPageContext(body, fallbackURL: webView.url)
+        else { return }
+        eventSink?.webEngine(self, didRequestSideAppContext: context)
+    }
+
+    private func applySideAppContextButtonIfNeeded() {
+        guard !isSideApp else { return }
+        let world = WKContentWorld.world(name: SideAppContextScript.contentWorldName)
+        let config = desiredSideAppContextButton
+        let isWebPage = webView.url.flatMap { url in
+            ["http", "https"].contains(url.scheme?.lowercased() ?? "")
+        } ?? false
+
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            if let config, isWebPage {
+                _ = try? await webView.callAsyncJavaScript(
+                    SideAppContextScript.mountCallScript,
+                    arguments: ["config": config.jsArguments],
+                    in: nil,
+                    contentWorld: world
+                )
+            } else {
+                _ = try? await webView.callAsyncJavaScript(
+                    SideAppContextScript.unmountCallScript,
+                    arguments: [:],
+                    in: nil,
+                    contentWorld: world
+                )
+            }
+        }
+    }
+
+    private func parseSideAppPageContext(
+        _ body: [String: Any],
+        fallbackURL: URL?
+    ) -> SideAppPageContext? {
+        let urlString = (body["url"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let resolvedURL = urlString.flatMap(URL.init(string:)) ?? fallbackURL
+        guard let resolvedURL else { return nil }
+        let rawTitle = (body["title"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let resolvedTitle = rawTitle.isEmpty ? title : rawTitle
+        let selected = (body["selectedText"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let mainText = (body["mainText"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let meta = (body["metaDescription"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
+        return SideAppPageContext(
+            title: resolvedTitle,
+            url: resolvedURL,
+            selectedText: selected?.isEmpty == true ? nil : selected,
+            mainText: mainText?.isEmpty == true ? nil : mainText,
+            metaDescription: meta?.isEmpty == true ? nil : meta
+        )
+    }
+
     fileprivate static func makeConfiguration(
         websiteDataStore: WKWebsiteDataStore?
     ) -> WKWebViewConfiguration {
@@ -661,6 +815,7 @@ public final class WebViewWarmPool {
             let configuration = WebEngineSession.makeConfiguration(websiteDataStore: .default())
             configuration.webExtensionController = webExtensionController
             VideoPictureInPictureDispatcher.shared.install(on: configuration.userContentController)
+            SideAppContextDispatcher.shared.install(on: configuration.userContentController)
             let webView = WKWebView(frame: .zero, configuration: configuration)
             AdBlockController.shared.register(configuration.userContentController)
             webView.loadHTMLString("", baseURL: nil)
@@ -730,6 +885,56 @@ private final class VideoPictureInPictureDispatcher: NSObject, WKScriptMessageHa
               let session = sessions[ObjectIdentifier(webView)]?.value
         else { return }
         session.receiveVideoState(message)
+    }
+}
+
+@MainActor
+private final class SideAppContextDispatcher: NSObject, WKScriptMessageHandler {
+    static let shared = SideAppContextDispatcher()
+
+    private final class WeakSession {
+        weak var value: WebEngineSession?
+        init(_ value: WebEngineSession) { self.value = value }
+    }
+
+    private let installedControllers = NSHashTable<WKUserContentController>.weakObjects()
+    private var sessions: [ObjectIdentifier: WeakSession] = [:]
+
+    func install(on controller: WKUserContentController) {
+        guard !installedControllers.contains(controller) else { return }
+        installedControllers.add(controller)
+        let world = WKContentWorld.world(name: SideAppContextScript.contentWorldName)
+        controller.add(self, contentWorld: world, name: SideAppContextScript.handlerName)
+        controller.addUserScript(
+            WKUserScript(
+                source: SideAppContextScript.bootstrapScript,
+                injectionTime: .atDocumentEnd,
+                forMainFrameOnly: true,
+                in: world
+            )
+        )
+    }
+
+    func register(_ session: WebEngineSession, for webView: WKWebView) {
+        sessions[ObjectIdentifier(webView)] = WeakSession(session)
+        if sessions.count > 64 {
+            sessions = sessions.filter { $0.value.value != nil }
+        }
+    }
+
+    func unregister(_ webView: WKWebView) {
+        sessions.removeValue(forKey: ObjectIdentifier(webView))
+    }
+
+    func userContentController(
+        _ userContentController: WKUserContentController,
+        didReceive message: WKScriptMessage
+    ) {
+        guard message.frameInfo.isMainFrame,
+              let webView = message.webView,
+              let session = sessions[ObjectIdentifier(webView)]?.value
+        else { return }
+        session.receiveSideAppContextMessage(message)
     }
 }
 
@@ -928,6 +1133,7 @@ extension WebEngineSession: WKNavigationDelegate {
     }
 
     public func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        applySideAppContextButtonIfNeeded()
         eventSink?.webEngineDidFinish(self)
         eventSink?.webEngineDidChange(self)
         discoverFavicon()

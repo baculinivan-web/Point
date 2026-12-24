@@ -178,6 +178,20 @@ public struct BrowserSettingsView: View {
                         .foregroundStyle(.red)
                 }
             }
+
+            Section(BrowserLocalization.string("side_apps_section")) {
+                Toggle(
+                    BrowserLocalization.string("side_apps_context_button_enabled"),
+                    isOn: Binding(
+                        get: { model.isSideAppPageContextButtonEnabled },
+                        set: { model.setSideAppPageContextButtonEnabled($0) }
+                    )
+                )
+                Text(BrowserLocalization.string("side_apps_context_button_detail"))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             Section(BrowserLocalization.string("default_browser")) {
                 Text(BrowserLocalization.string("default_browser_detail"))
                     .font(.caption)

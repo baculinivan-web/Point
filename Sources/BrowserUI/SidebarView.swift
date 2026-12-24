@@ -191,6 +191,10 @@ struct SidebarView: View {
 
             SidebarMediaSection(model: model)
 
+            SidebarSideAppsDock(model: model)
+                .padding(.horizontal, 10)
+                .padding(.top, 6)
+
             SpaceSwitcher(model: model)
                 .padding(.horizontal, 10)
                 .padding(.top, 7)
@@ -2402,6 +2406,22 @@ private struct SidebarNavigationHeader: View {
             BrowserExtensionsMenu(model: model)
 
             Spacer()
+
+            Button {
+                model.toggleLastSideApp()
+            } label: {
+                Image(
+                    systemName: model.isSideAppPanelOpen
+                        ? "sidebar.right"
+                        : "sidebar.right"
+                )
+                .foregroundStyle(model.isSideAppPanelOpen ? Color.accentColor : Color.primary)
+                .frame(width: 28, height: 32)
+                .contentShape(Rectangle())
+            }
+            .disabled(model.sideApps.isEmpty)
+            .help(BrowserLocalization.string("side_apps_toggle_shortcut"))
+            .accessibilityLabel(BrowserLocalization.string("side_apps_toggle"))
 
             Button {
                 model.toggleDownloads()
