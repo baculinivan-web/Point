@@ -35,6 +35,9 @@ public struct BrowserWindowView: View {
     @AppStorage(SidebarLayout.defaultsKey) private var storedSidebarWidth =
         SidebarLayout.defaultWidth
     @State private var liveSidebarWidth: Double?
+    @AppStorage(SideAppSettings.panelWidthDefaultsKey) private var storedSideAppPanelWidth =
+        SideAppSettings.defaultPanelWidth
+    @State private var liveSideAppPanelWidth: Double?
     @State private var hideTask: Task<Void, Never>?
     @State private var isFullScreen = false
     @State private var hostWindow: NSWindow?
@@ -66,7 +69,7 @@ public struct BrowserWindowView: View {
         ZStack(alignment: .leading) {
             WebSurface(model: model, sidebarWidth: sidebarWidth)
                 .padding(.leading, model.sidebarMode == .pinned ? sidebarWidth : 0)
-                .padding(.trailing, extensionSidePanelWidth)
+                .padding(.trailing, trailingPanelWidth)
                 .clipShape(
                     LeadingRoundedRectangle(
                         radius: model.sidebarMode == .pinned ? 18 : 0
@@ -74,9 +77,37 @@ public struct BrowserWindowView: View {
                 )
                 .ignoresSafeArea()
 
+            if let app = model.activeSideApp {
+                SideAppPanelView(model: model, app: app)
+                    .frame(width: sideAppPanelWidth)
+                    .overlay(alignment: .leading) {
+                        SideAppResizeHandle(width: sideAppPanelWidth) { proposedWidth in
+                            var transaction = Transaction()
+                            transaction.disablesAnimations = true
+                            withTransaction(transaction) {
+                                liveSideAppPanelWidth = SideAppSettings.clampPanelWidth(
+                                    Double(proposedWidth)
+                                )
+                            }
+                        } onCommit: { proposedWidth in
+                            let resolvedWidth = SideAppSettings.clampPanelWidth(
+                                Double(proposedWidth)
+                            )
+                            storedSideAppPanelWidth = resolvedWidth
+                            liveSideAppPanelWidth = nil
+                        }
+                        .offset(x: -SideAppSettings.resizeHandleWidth / 2)
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .trailing)
+                    .ignoresSafeArea()
+                    .transition(.move(edge: .trailing).combined(with: .opacity))
+                    .zIndex(6)
+            }
+
             if let panel = model.extensionSidePanel, !model.isPrivate {
                 BrowserExtensionSidePanelView(model: model, panel: panel)
                     .frame(width: extensionSidePanelWidth)
+                    .padding(.trailing, sideAppPanelWidth)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .trailing)
                     .ignoresSafeArea()
                     .zIndex(6)
@@ -84,7 +115,7 @@ public struct BrowserWindowView: View {
 
             ChromeWebStoreInstallBanner(model: model)
                 .padding(.leading, model.sidebarMode == .pinned ? sidebarWidth : 0)
-                .padding(.trailing, extensionSidePanelWidth)
+                .padding(.trailing, trailingPanelWidth)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
                 .zIndex(5)
 
@@ -199,7 +230,7 @@ public struct BrowserWindowView: View {
                 FindOverlay(model: model)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
                     .padding(.top, 14)
-                    .padding(.trailing, 14)
+                    .padding(.trailing, trailingPanelWidth + 14)
             }
 
             if model.isSitePermissionsPresented {
@@ -316,6 +347,10 @@ public struct BrowserWindowView: View {
             reduceMotion ? nil : .easeInOut(duration: 0.22),
             value: model.isSidebarVisible
         )
+        .animation(
+            reduceMotion ? nil : .easeInOut(duration: 0.2),
+            value: model.activeSideAppID
+        )
         .animation(reduceMotion ? nil : .easeOut(duration: 0.14), value: model.isOmniboxPresented)
         .animation(reduceMotion ? nil : .easeOut(duration: 0.14), value: model.mediaPermissionPrompt?.id)
         .animation(reduceMotion ? nil : .easeOut(duration: 0.14), value: model.isSitePermissionsPresented)
@@ -384,6 +419,17 @@ public struct BrowserWindowView: View {
     /// the panel edge is dragged.
     private var extensionSidePanelWidth: CGFloat {
         model.extensionSidePanel != nil && !model.isPrivate ? 380 : 0
+    }
+
+    private var sideAppPanelWidth: CGFloat {
+        guard model.isSideAppPanelOpen else { return 0 }
+        return CGFloat(SideAppSettings.clampPanelWidth(
+            liveSideAppPanelWidth ?? storedSideAppPanelWidth
+        ))
+    }
+
+    private var trailingPanelWidth: CGFloat {
+        sideAppPanelWidth + extensionSidePanelWidth
     }
 
     private func refreshPictureInPictureVisibility() {
