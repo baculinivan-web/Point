@@ -2519,6 +2519,8 @@ private struct SidebarNavigationHeader: View {
 
             Spacer()
 
+            SideAppToolbarButton(model: model, buttonWidth: 28, buttonHeight: 32)
+
             Button {
                 model.toggleDownloads()
             } label: {

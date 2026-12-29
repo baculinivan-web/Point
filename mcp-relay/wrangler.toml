@@ -1,0 +1,15 @@
+name = "point-mcp-relay"
+main = "src/index.ts"
+compatibility_date = "2025-03-01"
+
+[durable_objects]
+bindings = [
+  { name = "MCP_RELAY", class_name = "McpRelaySession" }
+]
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["McpRelaySession"]
+
+[observability]
+enabled = false

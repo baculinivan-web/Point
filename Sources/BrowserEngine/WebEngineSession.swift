@@ -70,6 +70,8 @@ public final class WebEngineSession: NSObject {
     private var pictureInPictureRequestInFlight = false
     private var pictureInPictureShouldBeVisible = false
     private var pictureInPictureRestoreTask: Task<Void, Never>?
+    private let isSideApp: Bool
+    var onDownloadCreated: (@MainActor (WKDownload) -> Void)?
 
     private struct VideoFrame {
         let frameInfo: WKFrameInfo
@@ -112,6 +114,7 @@ public final class WebEngineSession: NSObject {
     public private(set) var isElementFullscreen = false
     public private(set) var hasPendingUIFlow = false
     public private(set) var committedNavigationWasBackForward = false
+    public private(set) var navigationFinishCount: UInt64 = 0
 
     public var hasCameraCapture: Bool {
         webView.cameraCaptureState != .none
@@ -135,13 +138,16 @@ public final class WebEngineSession: NSObject {
         websiteDataStore: WKWebsiteDataStore? = nil,
         downloadManager: DownloadManager? = nil,
         webExtensionController: WKWebExtensionController? = nil,
-        initialURL: URL? = nil
+        initialURL: URL? = nil,
+        isSideApp: Bool = false
     ) {
         self.tabID = tabID
         self.downloadManager = downloadManager
-        let context = initialURL.flatMap { webExtensionController?.extensionContext(for: $0) }
+        self.isSideApp = isSideApp
+        let context = isSideApp ? nil : initialURL.flatMap { webExtensionController?.extensionContext(for: $0) }
         extensionBaseURL = context?.baseURL
-        let canReuseWarmWebView = context == nil
+        let canReuseWarmWebView = !isSideApp
+            && context == nil
             && suppliedConfiguration == nil
             && (websiteDataStore == nil || websiteDataStore === WKWebsiteDataStore.default())
         if canReuseWarmWebView,
@@ -152,7 +158,9 @@ public final class WebEngineSession: NSObject {
         } else {
             let configuration = context?.webViewConfiguration ?? suppliedConfiguration
                 ?? Self.makeConfiguration(websiteDataStore: websiteDataStore)
-            configuration.webExtensionController = webExtensionController
+            if !isSideApp {
+                configuration.webExtensionController = webExtensionController
+            }
             VideoPictureInPictureDispatcher.shared.install(on: configuration.userContentController)
             webView = WKWebView(frame: .zero, configuration: configuration)
         }
@@ -528,6 +536,154 @@ public final class WebEngineSession: NSObject {
         }
     }
 
+    /// Extracts cleaned readable page content and selection for Point MCP `read_tab_content`.
+    public func extractReadablePageContent(maxLength: Int = 12_000) async -> SideAppPageContext? {
+        guard let currentURL = webView.url,
+              ["http", "https"].contains(currentURL.scheme?.lowercased() ?? "")
+        else { return nil }
+        let limit = min(max(maxLength, 256), 40_000)
+        let script = """
+        const EXCLUDED = new Set(['SCRIPT','STYLE','NOSCRIPT','SVG','IFRAME','TEMPLATE','HEAD','META','LINK','AUDIO','VIDEO','CANVAS']);
+        const CHROME = new Set(['NAV','FOOTER','ASIDE']);
+        const BLOCK = new Set(['P','DIV','SECTION','ARTICLE','MAIN','HEADER','LI','H1','H2','H3','H4','H5','H6','BLOCKQUOTE','PRE','TR','BR']);
+        const root = document.querySelector('article, main, [role="main"]') || document.body;
+        let mainText = '';
+        if (root) {
+          const chunks = [];
+          let len = 0;
+          const walker = document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT, {
+            acceptNode(node) {
+              if (node.nodeType === Node.ELEMENT_NODE) {
+                if (EXCLUDED.has(node.tagName)) return NodeFilter.FILTER_REJECT;
+                if (node !== root && CHROME.has(node.tagName)) return NodeFilter.FILTER_REJECT;
+                if (node.hidden || node.getAttribute('aria-hidden') === 'true') return NodeFilter.FILTER_REJECT;
+                try {
+                  const st = window.getComputedStyle(node);
+                  if (st && (st.display === 'none' || st.visibility === 'hidden')) return NodeFilter.FILTER_REJECT;
+                } catch (_) {}
+              }
+              return NodeFilter.FILTER_ACCEPT;
+            }
+          });
+          let n;
+          while ((n = walker.nextNode()) && len < maxChars) {
+            if (n.nodeType === Node.ELEMENT_NODE) {
+              if (BLOCK.has(n.tagName) && chunks.length && chunks[chunks.length - 1] !== '\\n') {
+                chunks.push('\\n'); len += 1;
+              }
+              continue;
+            }
+            const t = (n.nodeValue || '').replace(/\\s+/g, ' ').trim();
+            if (!t) continue;
+            if (chunks.length && chunks[chunks.length - 1] !== '\\n') { chunks.push(' '); len += 1; }
+            chunks.push(t); len += t.length;
+          }
+          mainText = chunks.join('').replace(/\\n{3,}/g, '\\n\\n').trim().slice(0, maxChars);
+        }
+        let selectedText = '';
+        try { selectedText = (window.getSelection()?.toString() || '').trim().slice(0, 8000); } catch (_) {}
+        const meta = document.querySelector('meta[name="description"], meta[property="og:description"]')?.getAttribute('content')?.trim() || '';
+        return { title: (document.title || '').trim(), url: window.location.href || '', selectedText, mainText, metaDescription: meta.slice(0, 500) };
+        """
+        let raw = try? await webView.callAsyncJavaScript(
+            script,
+            arguments: ["maxChars": limit],
+            in: nil,
+            contentWorld: .defaultClient
+        )
+        if let dict = raw as? [String: Any] {
+            let resolvedURL = (dict["url"] as? String).flatMap(URL.init(string:)) ?? currentURL
+            let rawTitle = (dict["title"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            let selected = (dict["selectedText"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
+            let mainText = (dict["mainText"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
+            let meta = (dict["metaDescription"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
+            return SideAppPageContext(
+                title: rawTitle.isEmpty ? title : rawTitle,
+                url: resolvedURL,
+                selectedText: selected?.isEmpty == true ? nil : selected,
+                mainText: mainText?.isEmpty == true ? nil : mainText,
+                metaDescription: meta?.isEmpty == true ? nil : meta
+            )
+        }
+        let fallbackText = await extractPageText(limit: limit)
+        return SideAppPageContext(
+            title: title,
+            url: currentURL,
+            selectedText: nil,
+            mainText: fallbackText,
+            metaDescription: nil
+        )
+    }
+
+    /// Waits until a newly initiated navigation (or same-document hash change) actually
+    /// finishes loading, settles past quick redirects, and reports `document.readyState === "complete"`.
+    public func waitForPageReady(
+        afterFinishCount baselineFinishCount: UInt64,
+        targetURL: URL,
+        timeoutSeconds: Double = 20
+    ) async -> Bool {
+        let deadline = Date().addingTimeInterval(max(1, timeoutSeconds))
+        let isSameDocumentHashJump: Bool = {
+            guard let current = webView.url,
+                  let targetFragment = targetURL.fragment, !targetFragment.isEmpty
+            else { return false }
+            return current.scheme?.lowercased() == targetURL.scheme?.lowercased()
+                && current.host?.lowercased() == targetURL.host?.lowercased()
+                && current.path == targetURL.path
+        }()
+
+        var sawNavigationStart = isSameDocumentHashJump
+
+        while Date() < deadline {
+            if Task.isCancelled { return false }
+
+            if webView.isLoading {
+                sawNavigationStart = true
+            }
+
+            let finishedNewLoad = navigationFinishCount > baselineFinishCount
+            let hashArrived = isSameDocumentHashJump
+                && webView.url?.fragment == targetURL.fragment
+                && !webView.isLoading
+
+            if (finishedNewLoad || (sawNavigationStart && hashArrived)) && !webView.isLoading {
+                let readyState = (try? await webView.evaluateJavaScript("document.readyState")) as? String
+                if readyState == "complete" || readyState == "interactive" {
+                    let settledCount = navigationFinishCount
+                    try? await Task.sleep(for: .milliseconds(550))
+                    if Task.isCancelled { return false }
+                    // If a client/server redirect kicked off during the settle window, keep waiting.
+                    if !webView.isLoading && navigationFinishCount == settledCount {
+                        return true
+                    }
+                }
+            }
+
+            try? await Task.sleep(for: .milliseconds(150))
+        }
+        return !webView.isLoading && webView.url != nil
+    }
+
+    /// Runs the provider's one-click Remote MCP auto-connect adapter inside the current web page.
+    public func runMCPAutoConnect(
+        provider: SideAppAIProvider,
+        mcpURL: URL,
+        timeoutMilliseconds: Int = 5_000
+    ) async -> PointMCPAutoConnectStatus {
+        let config = PointMCPAutoConnectAdapter.config(for: provider)
+        let raw = try? await webView.callAsyncJavaScript(
+            PointMCPAutoConnectAdapter.autoConnectScript,
+            arguments: [
+                "config": config.jsDictionary,
+                "mcpURL": mcpURL.absoluteString,
+                "timeoutMs": timeoutMilliseconds
+            ],
+            in: nil,
+            contentWorld: .page
+        )
+        return PointMCPAutoConnectAdapter.parseResult(raw)
+    }
+
     fileprivate static func makeConfiguration(
         websiteDataStore: WKWebsiteDataStore?
     ) -> WKWebViewConfiguration {
@@ -842,16 +998,21 @@ extension WebEngineSession: WKNavigationDelegate {
             provisionalNavigationNeedsExplicitReload = false
         }
 
+        if navigationAction.shouldPerformDownload,
+           ["http", "https", "blob", "data"].contains(scheme) {
+            decisionHandler(.download)
+            return
+        }
+
         switch disposition {
         case .allowInWebView where ["http", "https", "blob"].contains(scheme):
-            let policy: WKNavigationActionPolicy = navigationAction.shouldPerformDownload ? .download : .allow
             let controller = webView.configuration.userContentController
             if AdBlockController.shared.isReady(for: controller) {
-                decisionHandler(policy)
+                decisionHandler(.allow)
             } else {
                 Task { @MainActor in
                     await AdBlockController.shared.prepare(controller)
-                    decisionHandler(policy)
+                    decisionHandler(.allow)
                 }
             }
         case .allowInWebView:
@@ -905,6 +1066,7 @@ extension WebEngineSession: WKNavigationDelegate {
         navigationAction: WKNavigationAction,
         didBecome download: WKDownload
     ) {
+        onDownloadCreated?(download)
         downloadManager?.begin(download)
     }
 
@@ -913,6 +1075,7 @@ extension WebEngineSession: WKNavigationDelegate {
         navigationResponse: WKNavigationResponse,
         didBecome download: WKDownload
     ) {
+        onDownloadCreated?(download)
         downloadManager?.begin(download)
     }
 
@@ -928,6 +1091,7 @@ extension WebEngineSession: WKNavigationDelegate {
     }
 
     public func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        navigationFinishCount &+= 1
         eventSink?.webEngineDidFinish(self)
         eventSink?.webEngineDidChange(self)
         discoverFavicon()
@@ -1064,7 +1228,14 @@ extension WebEngineSession: WKUIDelegate {
         for navigationAction: WKNavigationAction,
         windowFeatures: WKWindowFeatures
     ) -> WKWebView? {
-        eventSink?.webEngine(
+        if navigationAction.shouldPerformDownload {
+            webView.startDownload(using: navigationAction.request) { [weak self] download in
+                self?.onDownloadCreated?(download)
+                self?.downloadManager?.begin(download)
+            }
+            return nil
+        }
+        return eventSink?.webEngine(
             self,
             createNewTabWith: configuration,
             request: navigationAction.request

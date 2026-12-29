@@ -6,6 +6,7 @@ import SwiftUI
 public enum BrowserSettingsSection: String, CaseIterable, Identifiable {
     case general
     case appearance
+    case sideApp
     case performance
     case extensions
 
@@ -19,6 +20,7 @@ public enum BrowserSettingsSection: String, CaseIterable, Identifiable {
         switch self {
         case .general: "gearshape"
         case .appearance: "paintpalette"
+        case .sideApp: "sidebar.right"
         case .performance: "memorychip"
         case .extensions: "puzzlepiece.extension"
         }
@@ -154,6 +156,8 @@ public struct BrowserSettingsView: View {
             generalSettings
         case .appearance:
             appearanceSettings
+        case .sideApp:
+            SideAppSettingsView(model: model)
         case .performance:
             performanceSettings
         case .extensions:

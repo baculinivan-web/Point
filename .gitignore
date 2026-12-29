@@ -5,3 +5,5 @@ dist/
 DerivedData/
 *.xcuserstate
 AGENTS.md
+mcp-relay/node_modules/
+mcp-relay/.wrangler/

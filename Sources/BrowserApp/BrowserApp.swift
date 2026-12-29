@@ -54,6 +54,7 @@ private final class BrowserRuntime {
     private let persistenceController: BrowserPersistenceController?
     private let browsingHistoryRepository: any BrowsingHistoryRepository
     private let sharedSitePermissionRepository = FileSitePermissionRepository()
+    private let sharedSideAppRepository = FileSideAppRepository()
     private let sharedFaviconRepository = FaviconRepository(persistsToDisk: true)
     private lazy var maintenance = BrowsingDataMaintenance(
         browsingHistoryRepository: browsingHistoryRepository
@@ -72,6 +73,7 @@ private final class BrowserRuntime {
         persistenceController = controller
         browsingHistoryRepository = controller?.browsingHistoryRepository()
             ?? FileBrowsingHistoryRepository()
+        PointMCPService.shared.startIfEnabled()
     }
 
     func makeWindowModel(isPrivate: Bool) -> BrowserWindowModel {
@@ -85,6 +87,7 @@ private final class BrowserRuntime {
                 repository: InMemorySessionRepository(),
                 sitePermissionRepository: InMemorySitePermissionRepository(),
                 browsingHistoryRepository: InMemoryBrowsingHistoryRepository(),
+                sideAppRepository: InMemorySideAppRepository(),
                 downloadManager: privateDownloadManager,
                 faviconRepository: FaviconRepository(persistsToDisk: false),
                 isPrivate: true,
@@ -112,6 +115,7 @@ private final class BrowserRuntime {
             repository: sessionRepository,
             sitePermissionRepository: sharedSitePermissionRepository,
             browsingHistoryRepository: browsingHistoryRepository,
+            sideAppRepository: sharedSideAppRepository,
             downloadManager: downloadManager,
             faviconRepository: sharedFaviconRepository,
             isPrivate: false,
@@ -697,6 +701,7 @@ private final class BrowserApplicationDelegate: NSObject, NSApplicationDelegate 
 
         isTerminationReplyPending = true
         Task { @MainActor [weak self] in
+            PointMCPService.shared.stop()
             await runtime.flushSessions()
             await runtime.downloadManager.flushHistory()
             self?.isTerminationReplyPending = false

@@ -367,14 +367,20 @@ public final class BrowserWindowModel: WebEngineEventSink {
     public let downloadManager: DownloadManager
     public let passkeyAccessManager: PasskeyAccessManager
     public let faviconRepository: FaviconRepository
+    public internal(set) var sideApp: BrowserSideApp
+    public internal(set) var isSideAppPanelOpen = false
     public var openExtensionWindowRequest: (@MainActor (UUID) -> Void)?
     public var openWindowRequest: (@MainActor (_ isPrivate: Bool) -> Void)?
 
     private let repository: any SessionRepository
     private let sitePermissionRepository: any SitePermissionRepository
     private let browsingHistoryRepository: any BrowsingHistoryRepository
+    let sideAppRepository: (any SideAppRepository)?
     @ObservationIgnored lazy var extensionManager = BrowserExtensionManager.shared
-    @ObservationIgnored private let websiteDataStore: WKWebsiteDataStore
+    @ObservationIgnored let websiteDataStore: WKWebsiteDataStore
+    @ObservationIgnored var sideAppsPersistenceTask: Task<Void, Never>?
+    @ObservationIgnored var pendingSideAppsSnapshot: [SideAppItem]?
+    @ObservationIgnored var didRestoreSideApps = false
     @ObservationIgnored private var parser: OmniboxParser
     private let lifecyclePolicy = TabLifecyclePolicy()
     private let physicalMemoryBytes = ProcessInfo.processInfo.physicalMemory
@@ -405,7 +411,7 @@ public final class BrowserWindowModel: WebEngineEventSink {
     @ObservationIgnored private var currentPressure: MemoryPressureLevel = .normal
     @ObservationIgnored private var applicationIsActive = true
     @ObservationIgnored private var pictureInPictureWindowVisible = true
-    @ObservationIgnored private weak var hostWindow: NSWindow?
+    @ObservationIgnored weak var hostWindow: NSWindow?
     @ObservationIgnored private var acceptsMediaPermissionRequests = true
     @ObservationIgnored private var pressureSequence = 0
     @ObservationIgnored private var appliedPressureSequence = 0
@@ -421,6 +427,7 @@ public final class BrowserWindowModel: WebEngineEventSink {
         repository: any SessionRepository,
         sitePermissionRepository: any SitePermissionRepository,
         browsingHistoryRepository: any BrowsingHistoryRepository,
+        sideAppRepository: (any SideAppRepository)? = nil,
         parser: OmniboxParser? = nil,
         downloadManager: DownloadManager? = nil,
         passkeyAccessManager: PasskeyAccessManager? = nil,
@@ -437,6 +444,7 @@ public final class BrowserWindowModel: WebEngineEventSink {
         self.repository = repository
         self.sitePermissionRepository = sitePermissionRepository
         self.browsingHistoryRepository = browsingHistoryRepository
+        self.sideAppRepository = sideAppRepository
         self.isPrivate = isPrivate
         self.websiteDataStore = websiteDataStore
             ?? (isPrivate ? .nonPersistent() : .default())
@@ -452,6 +460,7 @@ public final class BrowserWindowModel: WebEngineEventSink {
         self.passkeyAccessManager = passkeyAccessManager ?? .shared
         self.faviconRepository = faviconRepository
             ?? FaviconRepository(persistsToDisk: !isPrivate)
+        self.sideApp = BrowserSideApp(item: SideAppItem.makeDefaultItem())
         spaces[0].name = BrowserLocalization.string("space_default_name", 1)
         Self.removeLegacyTabSnapshotCache()
     }
@@ -477,7 +486,10 @@ public final class BrowserWindowModel: WebEngineEventSink {
     }
 
     /// Whether the glass window frame and rounded page corners are currently active.
+    /// Opening a Side App always enables the glass frame so the main page and Side App
+    /// have a proper glass divider and rounded card separation.
     public var isGlassWindowFrameActive: Bool {
+        if isSideAppPanelOpen { return true }
         guard showsGlassWindowFrame else { return false }
         if tabBarLayout == .vertical, sidebarMode == .autoHide {
             return showsGlassFrameWithHiddenSidebar
@@ -760,6 +772,7 @@ public final class BrowserWindowModel: WebEngineEventSink {
         didRestore = true
         _ = await passkeyAccessManager.prepareForWebBrowsing()
         await downloadManager.restoreHistory()
+        await restoreSideApps()
         startLifecycleMonitoring()
 
         do {
@@ -2271,6 +2284,7 @@ public final class BrowserWindowModel: WebEngineEventSink {
     }
 
     public func webEngineDidChange(_ session: WebEngineSession) {
+        if handleSideAppEngineDidChange(session) { return }
         guard let tab = tab(for: session) else { return }
         var didChangeExtensionMetadata = false
         // History API and fragment navigation update WKWebView.url without didCommit.
@@ -2359,8 +2373,13 @@ public final class BrowserWindowModel: WebEngineEventSink {
     func setHostWindow(_ window: NSWindow?) {
         hostWindow = window
         guard !isPrivate else { return }
-        if window != nil { extensionManager.register(self) }
-        else { extensionManager.unregister(self) }
+        if window != nil {
+            extensionManager.register(self)
+            PointMCPService.shared.registerWindow(self)
+        } else {
+            extensionManager.unregister(self)
+            PointMCPService.shared.unregisterWindow(self)
+        }
     }
 
     private func focusHostWindowForPictureInPictureReturn() {
@@ -2419,6 +2438,7 @@ public final class BrowserWindowModel: WebEngineEventSink {
     }
 
     public func webEngineDidCommit(_ session: WebEngineSession) {
+        if handleSideAppEngineDidCommit(session) { return }
         guard let tab = tab(for: session), let committedURL = session.url else { return }
         tab.mediaPlayback = nil
         tab.isShowingRestorationPlaceholder = false
@@ -2481,6 +2501,7 @@ public final class BrowserWindowModel: WebEngineEventSink {
     }
 
     public func webEngineDidFinish(_ session: WebEngineSession) {
+        if handleSideAppEngineDidFinish(session) { return }
         guard let tab = tab(for: session) else { return }
         tab.isShowingRestorationPlaceholder = false
         guard
@@ -2505,6 +2526,7 @@ public final class BrowserWindowModel: WebEngineEventSink {
     }
 
     public func webEngineDidFailNavigation(_ session: WebEngineSession) {
+        if handleSideAppEngineDidFail(session) { return }
         guard let tab = tab(for: session) else { return }
         tab.isShowingRestorationPlaceholder = false
         tab.pendingNavigationHistoryIndex = nil
@@ -2512,6 +2534,7 @@ public final class BrowserWindowModel: WebEngineEventSink {
     }
 
     public func webEngineDidCrash(_ session: WebEngineSession) {
+        if handleSideAppEngineDidCrash(session) { return }
         if previewTab?.engine === session {
             dismissPreview()
             return
@@ -2536,7 +2559,9 @@ public final class BrowserWindowModel: WebEngineEventSink {
     }
 
     public func webEngineIsActive(_ session: WebEngineSession) -> Bool {
-        isVisibleSplitTab(session.tabID) || previewTab?.engine === session
+        isVisibleSplitTab(session.tabID)
+            || previewTab?.engine === session
+            || isActiveSideAppEngine(session)
     }
 
     public func webEngine(
@@ -2558,7 +2583,7 @@ public final class BrowserWindowModel: WebEngineEventSink {
             guard let self,
                   let session,
                   acceptsMediaPermissionRequests,
-                  tab(for: session)?.engine === session,
+                  (tab(for: session)?.engine === session || isActiveSideAppEngine(session)),
                   SiteOrigin(url: session.url) == topLevelOrigin
             else {
                 decisionHandler(false)
@@ -2621,6 +2646,7 @@ public final class BrowserWindowModel: WebEngineEventSink {
         _ session: WebEngineSession,
         didDiscoverFaviconAt iconURL: URL
     ) {
+        if handleSideAppEngineDidDiscoverFavicon(session, iconURL: iconURL) { return }
         guard let tab = tab(for: session), let pageURL = session.url ?? tab.url else {
             return
         }
@@ -2720,6 +2746,7 @@ public final class BrowserWindowModel: WebEngineEventSink {
     }
 
     public func webEngineRequestedClose(_ session: WebEngineSession) {
+        if handleSideAppEngineRequestedClose(session) { return }
         if previewTab?.engine === session {
             dismissPreview()
         } else {
@@ -2730,7 +2757,9 @@ public final class BrowserWindowModel: WebEngineEventSink {
     private func presentNextMediaPermissionIfPossible() {
         guard mediaPermissionPrompt == nil else { return }
         mediaPermissionPrompt = pendingMediaPermissionRequests.first {
-            $0.prompt.tabID == previewTab?.id || $0.prompt.tabID == selectedTabID
+            $0.prompt.tabID == previewTab?.id
+                || $0.prompt.tabID == selectedTabID
+                || $0.prompt.tabID == activeSideApp?.engine?.tabID
         }?.prompt
     }
 
@@ -3060,7 +3089,10 @@ public final class BrowserWindowModel: WebEngineEventSink {
     }
 
     public func stopLifecycleMonitoring() {
-        if !isPrivate { extensionManager.unregister(self) }
+        if !isPrivate {
+            extensionManager.unregister(self)
+            PointMCPService.shared.unregisterWindow(self)
+        }
         acceptsMediaPermissionRequests = false
         pressureSequence += 1
         sitePermissionManagementTask?.cancel()
@@ -3307,7 +3339,7 @@ public final class BrowserWindowModel: WebEngineEventSink {
         navigate(to: url)
     }
 
-    private func showToast(_ message: String) {
+    func showToast(_ message: String) {
         toastDismissTask?.cancel()
         toastMessage = message
         toastDismissTask = Task { @MainActor [weak self] in
@@ -3389,6 +3421,7 @@ public final class BrowserWindowModel: WebEngineEventSink {
     /// tears down its WebContent processes promptly.
     public func closeAllEngines() {
         stopLifecycleMonitoring()
+        closeAllSideAppEngines()
         if let previewTab {
             dispose(tab: previewTab)
             self.previewTab = nil
@@ -3433,7 +3466,10 @@ public final class BrowserWindowModel: WebEngineEventSink {
         reconcileLifecycle(pressure: pressure, mediaStateIsFresh: true)
         if pressure == .critical {
             pruneOldInteractionStates(keepingMostRecent: 10)
+            evictInactiveSideApp()
             persist()
+        } else if pressure == .warning {
+            evictInactiveSideApp()
         }
 
         pressureRecoveryTask?.cancel()
@@ -4077,6 +4113,7 @@ public final class BrowserWindowModel: WebEngineEventSink {
     public func flushSession() async {
         flushSessionImmediately = true
         await persistenceTask?.value
+        await flushSideAppsPersistence()
         flushSessionImmediately = false
     }
 

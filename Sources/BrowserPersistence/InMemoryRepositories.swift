@@ -103,3 +103,25 @@ public actor InMemorySitePermissionRepository: SitePermissionRepository {
         stored.removeAll()
     }
 }
+
+public actor InMemorySideAppRepository: SideAppRepository {
+    private var stored: [SideAppItem]?
+    private let persistsWithinLifetime: Bool
+
+    public init(
+        initialApps: [SideAppItem]? = nil,
+        persistsWithinLifetime: Bool = false
+    ) {
+        self.stored = initialApps
+        self.persistsWithinLifetime = persistsWithinLifetime
+    }
+
+    public func load() async throws -> [SideAppItem]? {
+        stored
+    }
+
+    public func save(_ apps: [SideAppItem]) async throws {
+        guard persistsWithinLifetime else { return }
+        stored = apps.sorted { $0.position < $1.position }
+    }
+}

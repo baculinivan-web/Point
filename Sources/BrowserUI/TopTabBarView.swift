@@ -55,7 +55,7 @@ struct TopTabBarView: View {
     var body: some View {
         barBase
             .background {
-                if !model.showsGlassWindowFrame {
+                if !model.isGlassWindowFrameActive {
                     Color.clear
                         .browserTintedGlass(tint: glassTint)
                         .background {
@@ -66,7 +66,7 @@ struct TopTabBarView: View {
                 }
             }
             .overlay(alignment: .bottom) {
-                if !model.showsGlassWindowFrame {
+                if !model.isGlassWindowFrameActive {
                     Rectangle()
                         .fill(.primary.opacity(colorScheme == .dark ? 0.14 : 0.10))
                         .frame(height: 0.5)
@@ -237,6 +237,7 @@ private extension TopTabBarView {
 
                 BrowserExtensionsMenu(model: model)
                 DownloadsToolbarButton(model: model, buttonWidth: 28, buttonHeight: 28)
+                SideAppToolbarButton(model: model, buttonWidth: 28, buttonHeight: 28)
             }
         }
         .padding(.horizontal, 10)
@@ -292,6 +293,7 @@ private extension TopTabBarView {
                 AllTabsPopoverButton(model: model)
                 BrowserExtensionsMenu(model: model)
                 DownloadsToolbarButton(model: model, buttonWidth: 26, buttonHeight: 28)
+                SideAppToolbarButton(model: model, buttonWidth: 26, buttonHeight: 28)
             }
         }
         .padding(.trailing, 8)

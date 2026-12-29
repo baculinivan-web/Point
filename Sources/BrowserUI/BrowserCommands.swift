@@ -196,6 +196,17 @@ public struct BrowserCommands: Commands {
                 .disabled(model == nil)
             }
 
+            Button(BrowserLocalization.string("side_apps_toggle")) {
+                model?.toggleSideApp()
+            }
+            .keyboardShortcut("a", modifiers: [.command, .option])
+            .disabled(model == nil)
+
+            Button(BrowserLocalization.string("side_app_settings_menu")) {
+                model?.presentSettings(.sideApp)
+            }
+            .disabled(model == nil)
+
             Divider()
 
             Toggle(
