@@ -25,6 +25,8 @@ public final class BrowserTab: Identifiable {
     public var canGoForward = false
     public var engine: WebEngineSession?
     public var mediaPlayback: WebMediaPlayback?
+    public var hasCameraCapture = false
+    public var hasMicrophoneCapture = false
     public var favicon: NSImage?
     public var isShowingRestorationPlaceholder = false
     @ObservationIgnored var navigationHistory: TabNavigationHistory
@@ -233,6 +235,42 @@ public final class BrowserMemoryStatus {
 
 @MainActor
 @Observable
+public final class BrowserTabBarPreferences {
+    public static let layoutDefaultsKey = "BrowserTabBarLayout"
+    public static let horizontalStyleDefaultsKey = "BrowserHorizontalTabBarStyle"
+    public static let shared = BrowserTabBarPreferences()
+
+    @ObservationIgnored private let defaults: UserDefaults
+
+    public var layout: TabBarLayout {
+        didSet {
+            guard layout != oldValue else { return }
+            defaults.set(layout.rawValue, forKey: Self.layoutDefaultsKey)
+        }
+    }
+
+    public var horizontalStyle: HorizontalTabBarStyle {
+        didSet {
+            guard horizontalStyle != oldValue else { return }
+            defaults.set(horizontalStyle.rawValue, forKey: Self.horizontalStyleDefaultsKey)
+        }
+    }
+
+    public init(defaults: UserDefaults = .standard) {
+        self.defaults = defaults
+        self.layout = defaults
+            .string(forKey: Self.layoutDefaultsKey)
+            .flatMap(TabBarLayout.init(rawValue:))
+            ?? .vertical
+        self.horizontalStyle = defaults
+            .string(forKey: Self.horizontalStyleDefaultsKey)
+            .flatMap(HorizontalTabBarStyle.init(rawValue:))
+            ?? .standard
+    }
+}
+
+@MainActor
+@Observable
 public final class BrowserWindowModel: WebEngineEventSink {
     private static let previewTipDismissedKey = "HasDismissedPreviewTip"
 
@@ -259,8 +297,11 @@ public final class BrowserWindowModel: WebEngineEventSink {
     /// A first-run window never has one, which is what gates the welcome tour.
     public private(set) var didRestorePersistedSession = false
     public var renamingFolderID: TabFolderID?
+    public let tabBarPreferences: BrowserTabBarPreferences
     public var sidebarMode: SidebarMode = .pinned
     public var isSidebarVisible = true
+    public var topBarMode: SidebarMode = .pinned
+    public var isTopBarVisible = true
     public var isOmniboxPresented = false
     public private(set) var isNewTabComposerPresented = false
     public var omniboxText = "" {
@@ -361,12 +402,14 @@ public final class BrowserWindowModel: WebEngineEventSink {
         passkeyAccessManager: PasskeyAccessManager? = nil,
         faviconRepository: FaviconRepository? = nil,
         isPrivate: Bool = false,
-        websiteDataStore: WKWebsiteDataStore? = nil
+        websiteDataStore: WKWebsiteDataStore? = nil,
+        tabBarPreferences: BrowserTabBarPreferences? = nil
     ) {
         let storedSearchEngine = UserDefaults.standard
             .string(forKey: "DefaultSearchEngine")
             .flatMap(SearchEngine.init(rawValue:))
             ?? .duckDuckGo
+        self.tabBarPreferences = tabBarPreferences ?? .shared
         self.repository = repository
         self.sitePermissionRepository = sitePermissionRepository
         self.browsingHistoryRepository = browsingHistoryRepository
@@ -391,6 +434,83 @@ public final class BrowserWindowModel: WebEngineEventSink {
 
     public var activeTab: BrowserTab? {
         tabs.first { $0.id == selectedTabID }
+    }
+
+    public var tabBarLayout: TabBarLayout {
+        tabBarPreferences.layout
+    }
+
+    public var horizontalTabBarStyle: HorizontalTabBarStyle {
+        tabBarPreferences.horizontalStyle
+    }
+
+    public var isTopChromeVisible: Bool {
+        tabBarLayout == .horizontal && isTopBarVisible
+    }
+
+    public var showsWindowTrafficLights: Bool {
+        switch tabBarLayout {
+        case .vertical: isSidebarVisible
+        case .horizontal: isTopBarVisible
+        }
+    }
+
+    public func setTabBarLayout(_ layout: TabBarLayout) {
+        tabBarPreferences.layout = layout
+        if layout == .horizontal {
+            isTopBarVisible = topBarMode == .pinned
+        } else {
+            isSidebarVisible = sidebarMode == .pinned
+        }
+    }
+
+    public func setHorizontalTabBarStyle(_ style: HorizontalTabBarStyle) {
+        tabBarPreferences.horizontalStyle = style
+    }
+
+    public func toggleTabBarLayout() {
+        setTabBarLayout(tabBarLayout == .vertical ? .horizontal : .vertical)
+    }
+
+    public func selectAdjacentTab(by offset: Int) {
+        let ordered = orderedSpaceTabs
+        guard ordered.count > 1, offset != 0 else { return }
+        let currentIndex = selectedTabID.flatMap { id in
+            ordered.firstIndex { $0.id == id }
+        } ?? 0
+        let count = ordered.count
+        let destination = ((currentIndex + offset) % count + count) % count
+        selectTab(ordered[destination].id)
+    }
+
+    /// Selects a tab using 1-based visual indexing (`1...8`), with `9` selecting the last tab.
+    public func selectTab(atVisualIndex index: Int) {
+        let ordered = orderedSpaceTabs
+        guard !ordered.isEmpty, index >= 1 else { return }
+        if index == 9 {
+            selectTab(ordered[ordered.count - 1].id)
+        } else if index - 1 < ordered.count {
+            selectTab(ordered[index - 1].id)
+        }
+    }
+
+    /// Tabs in the current space in visual display order (pinned first, then tree order).
+    public var orderedSpaceTabs: [BrowserTab] {
+        var result = pinnedTabs
+
+        func appendAll(in parentID: TabFolderID?) {
+            for item in sidebarItems(in: parentID) {
+                switch item {
+                case let .tab(tab):
+                    result.append(tab)
+                case let .folder(folder):
+                    appendAll(in: folder.id)
+                }
+            }
+        }
+
+        appendAll(in: nil)
+        return result
     }
 
     public var sidebarMediaTab: BrowserTab? {
@@ -990,7 +1110,17 @@ public final class BrowserWindowModel: WebEngineEventSink {
         case let .stop(id):
             tab(id)?.engine?.stop()
         case .toggleSidebar:
-            toggleSidebarMode()
+            toggleChromeMode()
+        case .toggleTabBarLayout:
+            toggleTabBarLayout()
+        case let .setTabBarLayout(layout):
+            setTabBarLayout(layout)
+        case let .setHorizontalTabBarStyle(style):
+            setHorizontalTabBarStyle(style)
+        case let .selectAdjacentTab(offset):
+            selectAdjacentTab(by: offset)
+        case let .selectTabAtIndex(index):
+            selectTab(atVisualIndex: index)
         case .focusOmnibox:
             presentOmnibox()
         case .findInPage:
@@ -1376,7 +1506,11 @@ public final class BrowserWindowModel: WebEngineEventSink {
         saved.favicon = favicon
         tabs.append(saved)
         loadRestoredFavicon(for: saved)
-        showAutoHideSidebar()
+        if tabBarLayout == .horizontal {
+            showAutoHideTopBar()
+        } else {
+            showAutoHideSidebar()
+        }
         bookmarkSaveAnimation = BookmarkSaveAnimation(
             sourcePoint: sourcePoint,
             favicon: favicon
@@ -1496,6 +1630,23 @@ public final class BrowserWindowModel: WebEngineEventSink {
             y: webSurfaceFrame.minY,
             width: webSurfaceFrame.maxX - minX,
             height: webSurfaceFrame.height
+        )
+        guard region.width > 0, region.height > 0, region.contains(point) else { return nil }
+        return point.x < region.midX ? .left : .right
+    }
+
+    /// The pane a horizontal tab drag ending at `point` would land in when pulled
+    /// down onto the page area below `topBarFrame`.
+    public func splitDropSide(
+        at point: CGPoint,
+        excludingTopBar topBarFrame: CGRect
+    ) -> SplitPaneSide? {
+        let minY = max(webSurfaceFrame.minY, topBarFrame.maxY)
+        let region = CGRect(
+            x: webSurfaceFrame.minX,
+            y: minY,
+            width: webSurfaceFrame.width,
+            height: webSurfaceFrame.maxY - minY
         )
         guard region.width > 0, region.height > 0, region.contains(point) else { return nil }
         return point.x < region.midX ? .left : .right
@@ -1930,16 +2081,51 @@ public final class BrowserWindowModel: WebEngineEventSink {
 
     public func presentDownloads() {
         guard previewTab == nil else { return }
-        isSidebarVisible = true
+        if tabBarLayout == .horizontal {
+            isTopBarVisible = true
+        } else {
+            isSidebarVisible = true
+        }
         isDownloadsPresented = true
     }
 
     public func toggleDownloads() {
         guard previewTab == nil else { return }
         isDownloadsPresented.toggle()
-        if isDownloadsPresented, sidebarMode == .autoHide {
-            isSidebarVisible = true
+        if isDownloadsPresented {
+            if tabBarLayout == .horizontal, topBarMode == .autoHide {
+                isTopBarVisible = true
+            } else if tabBarLayout == .vertical, sidebarMode == .autoHide {
+                isSidebarVisible = true
+            }
         }
+    }
+
+    public func toggleChromeMode() {
+        if tabBarLayout == .horizontal {
+            toggleTopBarMode()
+        } else {
+            toggleSidebarMode()
+        }
+    }
+
+    public func toggleTopBarMode() {
+        guard previewTab == nil else { return }
+        topBarMode = topBarMode == .pinned ? .autoHide : .pinned
+        isTopBarVisible = topBarMode == .pinned
+    }
+
+    public func showAutoHideTopBar() {
+        guard previewTab == nil, topBarMode == .autoHide else { return }
+        isTopBarVisible = true
+    }
+
+    public func hideAutoHideTopBar() {
+        guard topBarMode == .autoHide,
+              !isOmniboxPresented,
+              !isDownloadsPresented
+        else { return }
+        isTopBarVisible = false
     }
 
     public func toggleSidebarMode() {
@@ -2047,6 +2233,14 @@ public final class BrowserWindowModel: WebEngineEventSink {
         if tab.mediaPlayback != nextMedia {
             tab.mediaPlayback = nextMedia
             didChangeExtensionMetadata = true
+        }
+        let nextCamera = session.hasCameraCapture
+        if tab.hasCameraCapture != nextCamera {
+            tab.hasCameraCapture = nextCamera
+        }
+        let nextMicrophone = session.hasMicrophoneCapture
+        if tab.hasMicrophoneCapture != nextMicrophone {
+            tab.hasMicrophoneCapture = nextMicrophone
         }
         let nextProgress = session.estimatedProgress
         if tab.progress != nextProgress {
@@ -2255,6 +2449,8 @@ public final class BrowserWindowModel: WebEngineEventSink {
         }
         guard let tab = tab(for: session) else { return }
         tab.mediaPlayback = nil
+        tab.hasCameraCapture = false
+        tab.hasMicrophoneCapture = false
         tab.pendingNavigationHistoryIndex = nil
         cancelMediaPermissionRequests(for: tab.id)
         tab.lifecycleState = .crashed
@@ -2446,6 +2642,9 @@ public final class BrowserWindowModel: WebEngineEventSink {
         preview.hasLoadedInitialURL = true
         if sidebarMode == .autoHide {
             isSidebarVisible = false
+        }
+        if topBarMode == .autoHide {
+            isTopBarVisible = false
         }
         previewTab = preview
         engine.load(request)
@@ -3361,6 +3560,8 @@ public final class BrowserWindowModel: WebEngineEventSink {
         }
         tab.engine = nil
         tab.mediaPlayback = nil
+        tab.hasCameraCapture = false
+        tab.hasMicrophoneCapture = false
         tab.engineProtectionReasons = []
         tab.hasDetectedUnsavedForm = false
         tab.lifecycleState = .evicted
@@ -3385,6 +3586,8 @@ public final class BrowserWindowModel: WebEngineEventSink {
         tab.engine?.invalidate()
         tab.engine = nil
         tab.mediaPlayback = nil
+        tab.hasCameraCapture = false
+        tab.hasMicrophoneCapture = false
     }
 
     private func protectionReasons(

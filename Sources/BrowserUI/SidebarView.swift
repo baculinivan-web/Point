@@ -587,7 +587,7 @@ struct BookmarkSpaceFramePreferenceKey: PreferenceKey {
     }
 }
 
-private struct SpaceEditor: View {
+struct SpaceEditor: View {
     let model: BrowserWindowModel
     let space: TabSpace
     @Binding var draftName: String
@@ -634,7 +634,7 @@ private struct SpaceEditor: View {
     }
 }
 
-private struct SpaceSymbolOption: Identifiable {
+struct SpaceSymbolOption: Identifiable {
     let symbolName: String
     let title: String
 
@@ -807,7 +807,7 @@ private struct PreviewTipCard: View {
     }
 }
 
-private struct MemoryUsageBadge: View {
+struct MemoryUsageBadge: View {
     @Bindable var status: BrowserMemoryStatus
 
     var body: some View {
@@ -2304,7 +2304,7 @@ struct TabFavicon: View {
     }
 }
 
-private struct EvictedTabIndicator: View {
+struct EvictedTabIndicator: View {
     var body: some View {
         Image(systemName: "moon.fill")
             .font(.system(size: 8, weight: .medium))

@@ -63,13 +63,18 @@ public struct BrowserWindowView: View {
     }
 
     public var body: some View {
-        ZStack(alignment: .leading) {
-            WebSurface(model: model, sidebarWidth: sidebarWidth)
-                .padding(.leading, model.sidebarMode == .pinned ? sidebarWidth : 0)
+        ZStack(alignment: .topLeading) {
+            WebSurface(
+                model: model,
+                sidebarWidth: sidebarWidth,
+                topBarHeight: topBarHeight
+            )
+                .padding(.leading, pinnedLeadingInset)
+                .padding(.top, pinnedTopInset)
                 .padding(.trailing, extensionSidePanelWidth)
                 .clipShape(
                     LeadingRoundedRectangle(
-                        radius: model.sidebarMode == .pinned ? 18 : 0
+                        radius: pinnedLeadingInset > 0 ? 18 : 0
                     )
                 )
                 .ignoresSafeArea()
@@ -78,83 +83,133 @@ public struct BrowserWindowView: View {
                 BrowserExtensionSidePanelView(model: model, panel: panel)
                     .frame(width: extensionSidePanelWidth)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .trailing)
+                    .padding(.top, pinnedTopInset)
                     .ignoresSafeArea()
                     .zIndex(6)
             }
 
             ChromeWebStoreInstallBanner(model: model)
-                .padding(.leading, model.sidebarMode == .pinned ? sidebarWidth : 0)
+                .padding(.leading, pinnedLeadingInset)
+                .padding(.top, pinnedTopInset)
                 .padding(.trailing, extensionSidePanelWidth)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
                 .zIndex(5)
 
-            if model.sidebarMode == .autoHide, model.previewTab == nil {
-                edgeSensor
-            }
+            if model.tabBarLayout == .vertical {
+                if model.sidebarMode == .autoHide, model.previewTab == nil {
+                    edgeSensor
+                }
 
-            SidebarView(
-                model: model,
-                isFullScreen: isFullScreen,
-                width: sidebarWidth,
-                availableUpdate: availableUpdate,
-                updateDownloadState: updateDownloadState,
-                onCancelUpdateDownload: onCancelUpdateDownload
-            ) {
-                isUpdateDetailsPresented = true
-            }
-                .frame(width: sidebarWidth)
-                .overlay(alignment: .trailing) {
-                    SidebarResizeHandle(
-                        width: sidebarWidth
-                    ) { proposedWidth in
-                        var transaction = Transaction()
-                        transaction.disablesAnimations = true
-                        withTransaction(transaction) {
-                            liveSidebarWidth = SidebarLayout.clamp(Double(proposedWidth))
+                SidebarView(
+                    model: model,
+                    isFullScreen: isFullScreen,
+                    width: sidebarWidth,
+                    availableUpdate: availableUpdate,
+                    updateDownloadState: updateDownloadState,
+                    onCancelUpdateDownload: onCancelUpdateDownload
+                ) {
+                    isUpdateDetailsPresented = true
+                }
+                    .frame(width: sidebarWidth)
+                    .overlay(alignment: .trailing) {
+                        SidebarResizeHandle(
+                            width: sidebarWidth
+                        ) { proposedWidth in
+                            var transaction = Transaction()
+                            transaction.disablesAnimations = true
+                            withTransaction(transaction) {
+                                liveSidebarWidth = SidebarLayout.clamp(Double(proposedWidth))
+                            }
+                        } onCommit: { proposedWidth in
+                            let resolvedWidth = SidebarLayout.clamp(Double(proposedWidth))
+                            storedSidebarWidth = resolvedWidth
+                            liveSidebarWidth = nil
                         }
-                    } onCommit: { proposedWidth in
-                        let resolvedWidth = SidebarLayout.clamp(Double(proposedWidth))
-                        storedSidebarWidth = resolvedWidth
-                        liveSidebarWidth = nil
+                        .offset(x: SidebarLayout.resizeHandleWidth / 2)
                     }
-                    .offset(x: SidebarLayout.resizeHandleWidth / 2)
-                }
-                .padding(
-                    .leading,
-                    model.sidebarMode == .pinned ? 0 : SidebarLayout.floatingInset
-                )
-                .padding(
-                    .vertical,
-                    model.sidebarMode == .pinned ? 0 : SidebarLayout.floatingInset
-                )
-                .ignoresSafeArea()
-                .offset(x: sidebarOffset)
-                .opacity(model.isSidebarVisible ? 1 : 0)
-                .allowsHitTesting(model.isSidebarVisible && model.previewTab == nil)
-                .accessibilityHidden(!model.isSidebarVisible || model.previewTab != nil)
-                .onContinuousHover { phase in
-                    switch phase {
-                    case .active:
-                        hideTask?.cancel()
-                    case .ended:
-                        scheduleHide()
+                    .padding(
+                        .leading,
+                        model.sidebarMode == .pinned ? 0 : SidebarLayout.floatingInset
+                    )
+                    .padding(
+                        .vertical,
+                        model.sidebarMode == .pinned ? 0 : SidebarLayout.floatingInset
+                    )
+                    .ignoresSafeArea()
+                    .offset(x: sidebarOffset)
+                    .opacity(model.isSidebarVisible ? 1 : 0)
+                    .allowsHitTesting(model.isSidebarVisible && model.previewTab == nil)
+                    .accessibilityHidden(!model.isSidebarVisible || model.previewTab != nil)
+                    .onContinuousHover { phase in
+                        switch phase {
+                        case .active:
+                            hideTask?.cancel()
+                        case .ended:
+                            scheduleHide()
+                        }
                     }
+            } else {
+                if model.topBarMode == .autoHide, model.previewTab == nil {
+                    topEdgeSensor
                 }
+
+                TopTabBarView(
+                    model: model,
+                    isFullScreen: isFullScreen,
+                    availableUpdate: availableUpdate,
+                    updateDownloadState: updateDownloadState,
+                    onCancelUpdateDownload: onCancelUpdateDownload
+                ) {
+                    isUpdateDetailsPresented = true
+                }
+                    .frame(maxWidth: .infinity)
+                    .frame(height: topBarHeight)
+                    .padding(
+                        .horizontal,
+                        model.topBarMode == .pinned ? 0 : TopTabBarLayout.floatingInset
+                    )
+                    .padding(
+                        .top,
+                        model.topBarMode == .pinned ? 0 : TopTabBarLayout.floatingInset
+                    )
+                    .ignoresSafeArea()
+                    .offset(y: topBarOffset)
+                    .opacity(model.isTopBarVisible ? 1 : 0)
+                    .allowsHitTesting(model.isTopBarVisible && model.previewTab == nil)
+                    .accessibilityHidden(!model.isTopBarVisible || model.previewTab != nil)
+                    .zIndex(7)
+                    .onContinuousHover { phase in
+                        switch phase {
+                        case .active:
+                            hideTask?.cancel()
+                        case .ended:
+                            scheduleTopBarHide()
+                        }
+                    }
+            }
 
             if model.previewTab != nil {
-                WebPreviewOverlay(model: model, sidebarWidth: sidebarWidth)
+                WebPreviewOverlay(
+                    model: model,
+                    sidebarWidth: pinnedLeadingInset,
+                    topInset: pinnedTopInset
+                )
                     .ignoresSafeArea()
                     .zIndex(30)
             }
 
-            ActiveTabLoadingBar(model: model)
+            ActiveTabLoadingBar(model: model, topInset: pinnedTopInset)
 
-            ActiveDownloadIndicator(model: model, sidebarWidth: sidebarWidth)
+            ActiveDownloadIndicator(
+                model: model,
+                leadingInset: downloadIndicatorLeadingInset,
+                topInset: pinnedTopInset
+            )
 
             if let message = model.toastMessage {
                 CopyToast(message: message)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-                    .padding(.top, isFullScreen ? 24 : 14)
+                    .padding(.top, pinnedTopInset + (isFullScreen ? 24 : 14))
                     .transition(.opacity.combined(with: .move(edge: .top)))
                     .allowsHitTesting(false)
                     .zIndex(20)
@@ -198,8 +253,9 @@ public struct BrowserWindowView: View {
             if model.isFindPresented {
                 FindOverlay(model: model)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
-                    .padding(.top, 14)
+                    .padding(.top, pinnedTopInset + 14)
                     .padding(.trailing, 14)
+                    .zIndex(15)
             }
 
             if model.isSitePermissionsPresented {
@@ -297,7 +353,9 @@ public struct BrowserWindowView: View {
         .background(
             WindowAccessor(
                 model: model,
-                showsTrafficLights: model.isSidebarVisible,
+                showsTrafficLights: model.showsWindowTrafficLights,
+                tabBarLayout: model.tabBarLayout,
+                horizontalTabBarStyle: model.horizontalTabBarStyle,
                 isPrivate: model.isPrivate,
                 isFullScreen: $isFullScreen,
                 hostWindow: $hostWindow
@@ -315,6 +373,18 @@ public struct BrowserWindowView: View {
         .animation(
             reduceMotion ? nil : .easeInOut(duration: 0.22),
             value: model.isSidebarVisible
+        )
+        .animation(
+            reduceMotion ? nil : .easeInOut(duration: 0.20),
+            value: model.isTopBarVisible
+        )
+        .animation(
+            reduceMotion ? nil : .easeInOut(duration: 0.20),
+            value: model.tabBarLayout
+        )
+        .animation(
+            reduceMotion ? nil : .easeInOut(duration: 0.18),
+            value: model.horizontalTabBarStyle
         )
         .animation(reduceMotion ? nil : .easeOut(duration: 0.14), value: model.isOmniboxPresented)
         .animation(reduceMotion ? nil : .easeOut(duration: 0.14), value: model.mediaPermissionPrompt?.id)
@@ -397,11 +467,39 @@ public struct BrowserWindowView: View {
         CGFloat(SidebarLayout.clamp(liveSidebarWidth ?? storedSidebarWidth))
     }
 
+    private var topBarHeight: CGFloat {
+        TopTabBarLayout.height(for: model.horizontalTabBarStyle)
+    }
+
+    private var pinnedLeadingInset: CGFloat {
+        model.tabBarLayout == .vertical && model.sidebarMode == .pinned ? sidebarWidth : 0
+    }
+
+    private var pinnedTopInset: CGFloat {
+        model.tabBarLayout == .horizontal && model.topBarMode == .pinned ? topBarHeight : 0
+    }
+
+    private var downloadIndicatorLeadingInset: CGFloat {
+        if model.tabBarLayout == .horizontal {
+            return 14
+        }
+        return model.sidebarMode == .pinned
+            ? sidebarWidth + 14
+            : SidebarLayout.floatingInset + 4
+    }
+
     private var sidebarOffset: CGFloat {
         guard !reduceMotion else { return 0 }
         return model.isSidebarVisible
             ? 0
             : -(sidebarWidth + SidebarLayout.floatingInset * 2)
+    }
+
+    private var topBarOffset: CGFloat {
+        guard !reduceMotion else { return 0 }
+        return model.isTopBarVisible
+            ? 0
+            : -(topBarHeight + TopTabBarLayout.floatingInset * 2)
     }
 
     private var edgeSensor: some View {
@@ -419,12 +517,35 @@ public struct BrowserWindowView: View {
             }
     }
 
+    private var topEdgeSensor: some View {
+        EdgeHoverSensor {
+            hideTask?.cancel()
+            model.showAutoHideTopBar()
+        }
+            .frame(maxWidth: .infinity)
+            .frame(height: isFullScreen ? 2 : 18)
+            .ignoresSafeArea()
+            .zIndex(6)
+            .onTapGesture {
+                model.showAutoHideTopBar()
+            }
+    }
+
     private func scheduleHide() {
         hideTask?.cancel()
         hideTask = Task { @MainActor in
             try? await Task.sleep(for: .milliseconds(350))
             guard !Task.isCancelled else { return }
             model.hideAutoHideSidebar()
+        }
+    }
+
+    private func scheduleTopBarHide() {
+        hideTask?.cancel()
+        hideTask = Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(350))
+            guard !Task.isCancelled else { return }
+            model.hideAutoHideTopBar()
         }
     }
 
@@ -901,6 +1022,7 @@ private struct DownloadProgressBubble: View {
 private struct WebSurface: View {
     let model: BrowserWindowModel
     let sidebarWidth: CGFloat
+    let topBarHeight: CGFloat
 
     var body: some View {
         ZStack {
@@ -913,7 +1035,8 @@ private struct WebSurface: View {
                     folderID: folderID,
                     tabs: model.activeSplitTabs,
                     ratio: model.activeSplitRatio,
-                    blockedLeadingWidth: blockedWebInteractionWidth
+                    blockedLeadingWidth: blockedWebInteractionWidth,
+                    blockedTopHeight: blockedWebInteractionTopHeight
                 )
             } else {
                 singlePage
@@ -922,6 +1045,7 @@ private struct WebSurface: View {
             if let side = model.splitDropSide {
                 SplitDropPreview(side: side)
                     .padding(.leading, blockedWebInteractionWidth)
+                    .padding(.top, blockedWebInteractionTopHeight)
             }
         }
         .background {
@@ -944,6 +1068,7 @@ private struct WebSurface: View {
             WKWebViewHost(
                 webView: engine.webView,
                 blockedLeadingWidth: blockedWebInteractionWidth,
+                blockedTopHeight: blockedWebInteractionTopHeight,
                 onSwipeBack: { [weak model] in
                     model?.handleNavigationSwipe(.back) ?? false
                 },
@@ -962,8 +1087,14 @@ private struct WebSurface: View {
     }
 
     private var blockedWebInteractionWidth: CGFloat {
-        model.sidebarMode == .autoHide && model.isSidebarVisible
+        model.tabBarLayout == .vertical && model.sidebarMode == .autoHide && model.isSidebarVisible
             ? sidebarWidth + SidebarLayout.floatingInset
+            : 0
+    }
+
+    private var blockedWebInteractionTopHeight: CGFloat {
+        model.tabBarLayout == .horizontal && model.topBarMode == .autoHide && model.isTopBarVisible
+            ? topBarHeight + TopTabBarLayout.floatingInset
             : 0
     }
 }
@@ -974,6 +1105,7 @@ private struct SplitWebSurface: View {
     let tabs: [BrowserTab]
     let ratio: Double
     let blockedLeadingWidth: CGFloat
+    let blockedTopHeight: CGFloat
 
     var body: some View {
         GeometryReader { geometry in
@@ -984,7 +1116,8 @@ private struct SplitWebSurface: View {
             HStack(spacing: 0) {
                 SplitWebPane(
                     tab: tabs[0],
-                    blockedLeadingWidth: blockedLeadingWidth
+                    blockedLeadingWidth: blockedLeadingWidth,
+                    blockedTopHeight: blockedTopHeight
                 )
                 .frame(width: leftWidth)
 
@@ -1002,7 +1135,8 @@ private struct SplitWebSurface: View {
 
                 SplitWebPane(
                     tab: tabs[1],
-                    blockedLeadingWidth: 0
+                    blockedLeadingWidth: 0,
+                    blockedTopHeight: blockedTopHeight
                 )
                     .frame(width: max(0, contentWidth - leftWidth))
             }
@@ -1013,6 +1147,7 @@ private struct SplitWebSurface: View {
 private struct SplitWebPane: View {
     let tab: BrowserTab
     let blockedLeadingWidth: CGFloat
+    let blockedTopHeight: CGFloat
 
     var body: some View {
         ZStack {
@@ -1020,6 +1155,7 @@ private struct SplitWebPane: View {
                 WKWebViewHost(
                     webView: engine.webView,
                     blockedLeadingWidth: blockedLeadingWidth,
+                    blockedTopHeight: blockedTopHeight,
                     onSwipeBack: { false },
                     onSwipeForward: { false }
                 )
@@ -1115,13 +1251,14 @@ private struct SplitDropZone: View {
 private struct WebPreviewOverlay: View {
     let model: BrowserWindowModel
     let sidebarWidth: CGFloat
+    let topInset: CGFloat
 
     var body: some View {
         GeometryReader { geometry in
-            let pinnedSidebarWidth = model.sidebarMode == .pinned ? sidebarWidth : 0
-            let availableWidth = max(0, geometry.size.width - pinnedSidebarWidth)
+            let availableWidth = max(0, geometry.size.width - sidebarWidth)
+            let availableHeight = max(0, geometry.size.height - topInset)
             let plateWidth = max(0, availableWidth - 48)
-            let plateHeight = max(0, geometry.size.height - 48)
+            let plateHeight = max(0, availableHeight - 48)
             let previewWidth = max(0, plateWidth - 16)
             let previewHeight = max(0, plateHeight - 16)
 
@@ -1160,8 +1297,8 @@ private struct WebPreviewOverlay: View {
                     .accessibilityElement(children: .contain)
                 }
             }
-            .frame(width: availableWidth, height: geometry.size.height)
-            .frame(maxWidth: .infinity, alignment: .trailing)
+            .frame(width: availableWidth, height: availableHeight)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
         }
     }
 }
@@ -1272,20 +1409,24 @@ private struct LoadingBar: View {
 
 private struct ActiveTabLoadingBar: View {
     let model: BrowserWindowModel
+    let topInset: CGFloat
 
     var body: some View {
         if let tab = model.activeTab, tab.isLoading {
             LoadingBar(progress: tab.progress)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                .padding(.top, topInset)
                 .ignoresSafeArea()
                 .allowsHitTesting(false)
+                .zIndex(8)
         }
     }
 }
 
 private struct ActiveDownloadIndicator: View {
     let model: BrowserWindowModel
-    let sidebarWidth: CGFloat
+    let leadingInset: CGFloat
+    let topInset: CGFloat
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var indicatorDownload: DownloadItem? {
@@ -1299,13 +1440,8 @@ private struct ActiveDownloadIndicator: View {
                     model.presentDownloads()
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                .padding(
-                    .leading,
-                    model.sidebarMode == .pinned
-                        ? sidebarWidth + 14
-                        : SidebarLayout.floatingInset + 4
-                )
-                .padding(.top, 14)
+                .padding(.leading, leadingInset)
+                .padding(.top, topInset + 14)
                 .transition(.scale(scale: 0.8).combined(with: .opacity))
             }
         }
@@ -1317,6 +1453,8 @@ private struct ActiveDownloadIndicator: View {
 private struct WindowAccessor: NSViewRepresentable {
     let model: BrowserWindowModel
     let showsTrafficLights: Bool
+    let tabBarLayout: TabBarLayout
+    let horizontalTabBarStyle: HorizontalTabBarStyle
     let isPrivate: Bool
     @Binding var isFullScreen: Bool
     @Binding var hostWindow: NSWindow?
@@ -1326,10 +1464,14 @@ private struct WindowAccessor: NSViewRepresentable {
         var originalButtonFrames: [ObjectIdentifier: NSRect] = [:]
         weak var window: NSWindow?
         var showsTrafficLights = true
+        var tabBarLayout: TabBarLayout = .vertical
+        var horizontalTabBarStyle: HorizontalTabBarStyle = .standard
         var isPrivate = false
         var onFullScreenChange: (@MainActor (Bool) -> Void)?
         var lastReportedFullScreen: Bool?
         private var lastAppliedShowsTrafficLights: Bool?
+        private var lastAppliedTabBarLayout: TabBarLayout?
+        private var lastAppliedHorizontalStyle: HorizontalTabBarStyle?
         private var lastAppliedIsPrivate: Bool?
 
         deinit {
@@ -1339,6 +1481,8 @@ private struct WindowAccessor: NSViewRepresentable {
         func configure(
             _ window: NSWindow?,
             showsTrafficLights: Bool,
+            tabBarLayout: TabBarLayout,
+            horizontalTabBarStyle: HorizontalTabBarStyle,
             isPrivate: Bool,
             onFullScreenChange: @escaping @MainActor (Bool) -> Void
         ) {
@@ -1346,8 +1490,12 @@ private struct WindowAccessor: NSViewRepresentable {
             let windowChanged = self.window !== window
             let configChanged = windowChanged
                 || lastAppliedShowsTrafficLights != showsTrafficLights
+                || lastAppliedTabBarLayout != tabBarLayout
+                || lastAppliedHorizontalStyle != horizontalTabBarStyle
                 || lastAppliedIsPrivate != isPrivate
             self.showsTrafficLights = showsTrafficLights
+            self.tabBarLayout = tabBarLayout
+            self.horizontalTabBarStyle = horizontalTabBarStyle
             self.isPrivate = isPrivate
             self.onFullScreenChange = onFullScreenChange
 
@@ -1382,6 +1530,8 @@ private struct WindowAccessor: NSViewRepresentable {
 
             guard configChanged else { return }
             lastAppliedShowsTrafficLights = showsTrafficLights
+            lastAppliedTabBarLayout = tabBarLayout
+            lastAppliedHorizontalStyle = horizontalTabBarStyle
             lastAppliedIsPrivate = isPrivate
             applyWindowConfiguration()
             if windowChanged {
@@ -1426,12 +1576,29 @@ private struct WindowAccessor: NSViewRepresentable {
                 let originalFrame = originalButtonFrames[key] ?? button.frame
                 originalButtonFrames[key] = originalFrame
                 if !isFullScreen {
-                    button.setFrameOrigin(
-                        NSPoint(
+                    let targetOrigin: NSPoint
+                    switch tabBarLayout {
+                    case .vertical:
+                        targetOrigin = NSPoint(
                             x: originalFrame.origin.x + 14,
                             y: originalFrame.origin.y - 12
                         )
-                    )
+                    case .horizontal:
+                        let topRowHeight = TopTabBarLayout.topRowHeight(for: horizontalTabBarStyle)
+                        let yPosition: CGFloat
+                        if let superview = button.superview, superview.bounds.height > 0 {
+                            yPosition = superview.bounds.height
+                                - (topRowHeight + originalFrame.height) / 2
+                        } else {
+                            let fallbackOffset: CGFloat = horizontalTabBarStyle == .minimal ? 8 : 5
+                            yPosition = originalFrame.origin.y - fallbackOffset
+                        }
+                        targetOrigin = NSPoint(
+                            x: originalFrame.origin.x + 10,
+                            y: yPosition
+                        )
+                    }
+                    button.setFrameOrigin(targetOrigin)
                 }
 
                 // In full screen AppKit owns the traffic-light reveal on top-edge hover.
@@ -1451,6 +1618,8 @@ private struct WindowAccessor: NSViewRepresentable {
             context.coordinator.configure(
                 view.window,
                 showsTrafficLights: showsTrafficLights,
+                tabBarLayout: tabBarLayout,
+                horizontalTabBarStyle: horizontalTabBarStyle,
                 isPrivate: isPrivate,
                 onFullScreenChange: { isFullScreen = $0 }
             )
@@ -1470,6 +1639,8 @@ private struct WindowAccessor: NSViewRepresentable {
                 context.coordinator.configure(
                     nsView.window,
                     showsTrafficLights: showsTrafficLights,
+                    tabBarLayout: tabBarLayout,
+                    horizontalTabBarStyle: horizontalTabBarStyle,
                     isPrivate: isPrivate,
                     onFullScreenChange: { isFullScreen = $0 }
                 )
@@ -1481,6 +1652,8 @@ private struct WindowAccessor: NSViewRepresentable {
             context.coordinator.configure(
                 currentWindow,
                 showsTrafficLights: showsTrafficLights,
+                tabBarLayout: tabBarLayout,
+                horizontalTabBarStyle: horizontalTabBarStyle,
                 isPrivate: isPrivate,
                 onFullScreenChange: { isFullScreen = $0 }
             )

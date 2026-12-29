@@ -6596,6 +6596,150 @@
         "en": { "stringUnit": { "state": "translated", "value": "What’s New" } },
         "ru": { "stringUnit": { "state": "translated", "value": "Что нового" } }
       }
+    },
+    "tab_bar_section": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Tab Layout" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Расположение вкладок" } }
+      }
+    },
+    "tab_bar_vertical": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Sidebar" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Сбоку" } }
+      }
+    },
+    "tab_bar_horizontal_standard": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Top (Regular)" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Сверху (обычный)" } }
+      }
+    },
+    "tab_bar_horizontal_minimal": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Top (Minimal)" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Сверху (минимальный)" } }
+      }
+    },
+    "tab_bar_vertical_detail": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Vertical tabs, folders, and spaces in the sidebar." } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Вертикальный список вкладок, папок и пространств в боковой панели." } }
+      }
+    },
+    "tab_bar_horizontal_standard_detail": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Classic two-row top bar: tab strip above a dedicated navigation and address toolbar." } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Классическая двухстрочная шапка: полоса вкладок сверху и отдельная панель навигации с адресной строкой." } }
+      }
+    },
+    "tab_bar_horizontal_minimal_detail": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Compact single-row top bar combining tabs and address access. Click the active tab or press ⌘L to enter an address." } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Компактная однострочная панель: вкладки и адрес объединены. Нажмите на активную вкладку или ⌘L для ввода адреса." } }
+      }
+    },
+    "tab_bar_layout_menu": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Tab Layout" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Вид вкладок" } }
+      }
+    },
+    "toggle_tab_bar_layout": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Switch Tab Layout" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Переключить вид вкладок" } }
+      }
+    },
+    "toggle_top_bar": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Toggle Top Bar" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Скрыть/показать верхнюю панель" } }
+      }
+    },
+    "pin_top_bar_shortcut": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Pin Top Bar (⌘S)" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Закрепить панель (⌘S)" } }
+      }
+    },
+    "hide_top_bar_shortcut": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Hide Top Bar (⌘S)" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Скрыть панель (⌘S)" } }
+      }
+    },
+    "pin_top_bar": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Pin Top Bar" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Закрепить верхнюю панель" } }
+      }
+    },
+    "hide_top_bar": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Hide Top Bar" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Скрыть верхнюю панель" } }
+      }
+    },
+    "next_tab": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Next Tab" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Следующая вкладка" } }
+      }
+    },
+    "previous_tab": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Previous Tab" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Предыдущая вкладка" } }
+      }
+    },
+    "all_tabs": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "All Tabs" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Все вкладки" } }
+      }
+    },
+    "filter_tabs_placeholder": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Filter tabs…" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Фильтр вкладок…" } }
+      }
+    },
+    "detach_to_new_window": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "New Window" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Новое окно" } }
+      }
+    },
+    "active_tab_omnibox_help": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Click to enter address or search (⌘L)" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Нажмите для ввода адреса или поиска (⌘L)" } }
+      }
+    },
+    "private_badge": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Private" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Приватное" } }
+      }
+    },
+    "camera_or_mic_active": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Camera or microphone in use" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Используется камера или микрофон" } }
+      }
+    },
+    "spaces_menu": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Spaces" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Пространства" } }
+      }
+    },
+    "copy_address": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Copy Address" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Скопировать адрес" } }
+      }
     }
   },
   "version": "1.0"
