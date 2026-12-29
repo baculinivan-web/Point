@@ -211,6 +211,11 @@ struct SideAppSettingsView: View {
                             }
                         }
 
+                        Text(BrowserLocalization.string(descriptor.setupHintKey))
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+
                         if descriptor.hasCaveatNote {
                             Text(BrowserLocalization.string("mcp_gemini_caveat"))
                                 .font(.caption)

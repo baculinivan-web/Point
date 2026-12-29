@@ -25,6 +25,9 @@ struct PointMCPServerTests {
         #expect(initReply.status == 200)
         let initResult = try decodeJSONResult(initReply.body)
         #expect(initResult["protocolVersion"] as? String == "2025-03-26")
+        let instructions = initResult["instructions"] as? String ?? ""
+        #expect(instructions.contains("get_active_tab"))
+        #expect(instructions.contains("this page"))
 
         // 2. notifications/initialized -> 202 Accepted
         let notifReply = await call(server, model: model, body: [

@@ -48,7 +48,8 @@ public final class PointMCPServer {
                 "serverInfo": [
                     "name": PointMCPProtocol.serverName,
                     "version": PointMCPProtocol.serverVersion
-                ]
+                ],
+                "instructions": PointMCPProtocol.serverInstructions
             ]
             return successReply(id: requestID, result: result)
 

@@ -125,6 +125,46 @@ struct PointMCPAutoConnectTests {
         #expect(context?.mainText?.contains("Footer Noise") == false)
     }
 
+    @Test("Side App supports downloading files from data: and blob: download links")
+    func sideAppSupportsDataAndBlobDownloads() async throws {
+        let session = WebEngineSession(tabID: TabID(), websiteDataStore: .nonPersistent(), isSideApp: true)
+        defer { session.invalidate() }
+        session.webView.frame = CGRect(x: 0, y: 0, width: 480, height: 640)
+
+        var startedSchemes: [String] = []
+        session.onDownloadCreated = { download in
+            if let scheme = download.originalRequest?.url?.scheme?.lowercased() {
+                startedSchemes.append(scheme)
+            }
+            download.cancel()
+        }
+
+        let html = """
+        <!doctype html>
+        <html><body>
+          <a id="dl-data" download="notes.txt" href="data:text/plain;base64,SGVsbG8gUG9pbnQ=">Download data</a>
+          <a id="dl-blob" download="report.txt">Download blob</a>
+          <script>
+            const blob = new Blob(['Point Side App export'], { type: 'text/plain' });
+            document.getElementById('dl-blob').href = URL.createObjectURL(blob);
+          </script>
+        </body></html>
+        """
+        try await loadHTML(html, baseURL: URL(string: "https://chatgpt.com")!, in: session.webView)
+
+        _ = try await session.webView.evaluateJavaScript("document.getElementById('dl-data').click();")
+        for _ in 0..<20 where !startedSchemes.contains("data") {
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        #expect(startedSchemes.contains("data"))
+
+        _ = try await session.webView.evaluateJavaScript("document.getElementById('dl-blob').click();")
+        for _ in 0..<20 where !startedSchemes.contains("blob") {
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        #expect(startedSchemes.contains("blob"))
+    }
+
     private func loadHTML(_ html: String, baseURL: URL, in webView: WKWebView) async throws {
         let watcher = MCPTestNavigationWatcher()
         let previousDelegate = webView.navigationDelegate

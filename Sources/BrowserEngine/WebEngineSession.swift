@@ -71,6 +71,7 @@ public final class WebEngineSession: NSObject {
     private var pictureInPictureShouldBeVisible = false
     private var pictureInPictureRestoreTask: Task<Void, Never>?
     private let isSideApp: Bool
+    var onDownloadCreated: (@MainActor (WKDownload) -> Void)?
 
     private struct VideoFrame {
         let frameInfo: WKFrameInfo
@@ -949,16 +950,21 @@ extension WebEngineSession: WKNavigationDelegate {
             provisionalNavigationNeedsExplicitReload = false
         }
 
+        if navigationAction.shouldPerformDownload,
+           ["http", "https", "blob", "data"].contains(scheme) {
+            decisionHandler(.download)
+            return
+        }
+
         switch disposition {
         case .allowInWebView where ["http", "https", "blob"].contains(scheme):
-            let policy: WKNavigationActionPolicy = navigationAction.shouldPerformDownload ? .download : .allow
             let controller = webView.configuration.userContentController
             if AdBlockController.shared.isReady(for: controller) {
-                decisionHandler(policy)
+                decisionHandler(.allow)
             } else {
                 Task { @MainActor in
                     await AdBlockController.shared.prepare(controller)
-                    decisionHandler(policy)
+                    decisionHandler(.allow)
                 }
             }
         case .allowInWebView:
@@ -1012,6 +1018,7 @@ extension WebEngineSession: WKNavigationDelegate {
         navigationAction: WKNavigationAction,
         didBecome download: WKDownload
     ) {
+        onDownloadCreated?(download)
         downloadManager?.begin(download)
     }
 
@@ -1020,6 +1027,7 @@ extension WebEngineSession: WKNavigationDelegate {
         navigationResponse: WKNavigationResponse,
         didBecome download: WKDownload
     ) {
+        onDownloadCreated?(download)
         downloadManager?.begin(download)
     }
 
@@ -1171,7 +1179,14 @@ extension WebEngineSession: WKUIDelegate {
         for navigationAction: WKNavigationAction,
         windowFeatures: WKWindowFeatures
     ) -> WKWebView? {
-        eventSink?.webEngine(
+        if navigationAction.shouldPerformDownload {
+            webView.startDownload(using: navigationAction.request) { [weak self] download in
+                self?.onDownloadCreated?(download)
+                self?.downloadManager?.begin(download)
+            }
+            return nil
+        }
+        return eventSink?.webEngine(
             self,
             createNewTabWith: configuration,
             request: navigationAction.request

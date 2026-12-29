@@ -117,6 +117,7 @@ public struct PointMCPProviderDescriptor: Equatable, Sendable {
     public let provider: SideAppAIProvider
     public let connectorSettingsURL: URL
     public let connectorName: String
+    public let setupHintKey: String
     public let hasCaveatNote: Bool
 
     public static func descriptor(for provider: SideAppAIProvider) -> PointMCPProviderDescriptor? {
@@ -126,34 +127,39 @@ public struct PointMCPProviderDescriptor: Equatable, Sendable {
                 provider: .claude,
                 connectorSettingsURL: URL(string: "https://claude.ai/settings/connectors")!,
                 connectorName: "Point",
+                setupHintKey: "mcp_hint_claude",
                 hasCaveatNote: false
             )
         case .chatgpt:
             PointMCPProviderDescriptor(
                 provider: .chatgpt,
-                connectorSettingsURL: URL(string: "https://chatgpt.com/#settings/Connectors")!,
+                connectorSettingsURL: URL(string: "https://chatgpt.com/#settings/Apps")!,
                 connectorName: "Point",
+                setupHintKey: "mcp_hint_chatgpt",
                 hasCaveatNote: false
             )
         case .perplexity:
             PointMCPProviderDescriptor(
                 provider: .perplexity,
-                connectorSettingsURL: URL(string: "https://www.perplexity.ai/settings/connectors")!,
+                connectorSettingsURL: URL(string: "https://www.perplexity.ai/")!,
                 connectorName: "Point",
+                setupHintKey: "mcp_hint_perplexity",
                 hasCaveatNote: false
             )
         case .mistral:
             PointMCPProviderDescriptor(
                 provider: .mistral,
-                connectorSettingsURL: URL(string: "https://chat.mistral.ai/chat/connections")!,
+                connectorSettingsURL: URL(string: "https://chat.mistral.ai/")!,
                 connectorName: "Point",
+                setupHintKey: "mcp_hint_mistral",
                 hasCaveatNote: false
             )
         case .gemini:
             PointMCPProviderDescriptor(
                 provider: .gemini,
-                connectorSettingsURL: URL(string: "https://gemini.google.com/extensions")!,
+                connectorSettingsURL: URL(string: "https://gemini.google.com/customize/connectors")!,
                 connectorName: "Point",
+                setupHintKey: "mcp_hint_gemini",
                 hasCaveatNote: true
             )
         case .deepseek, .grok, .copilot:
@@ -187,6 +193,15 @@ public enum PointMCPProtocol {
     ]
     public static let serverName = "point-browser"
     public static let serverVersion = "0.5.0"
+
+    /// Sent in MCP `initialize.result.instructions` so AI agents know when to query the user's live browser context.
+    public static let serverInstructions = """
+    Point provides access to the user's current browsing context. \
+    When the user refers to "this page", "this website", "this font", "this article", "this tab", \
+    or another unspecified object they may be viewing, use get_active_tab (and read_tab_content \
+    when you need the page text or highlighted selection) to resolve the reference before asking for clarification. \
+    You can also inspect open tabs, folders, and Spaces, or open, close, activate, and organize tabs on request.
+    """
 
     /// Validates that a URL passed to `open_tab` uses a safe web scheme (`http`/`https`) without credentials.
     public static func validatedWebURL(from rawString: String) -> URL? {
@@ -227,11 +242,11 @@ public enum PointMCPProtocol {
             ),
             tool(
                 name: .getActiveTab,
-                description: "Get metadata (id, title, url, space_id, folder_id) for the currently active tab in Point."
+                description: "Get the currently active tab (id, title, url, space_id, folder_id) in Point. Call this first whenever the user refers to \"this page\", \"this website\", \"this article\", \"this font\", or another unspecified item they may currently be viewing, before asking for clarification."
             ),
             tool(
                 name: .readTabContent,
-                description: "Read the cleaned text content (and optional selection) of a tab. Defaults to the active tab if tab_id is omitted.",
+                description: "Read the cleaned page text, meta description, and highlighted text selection of a tab (defaults to the active tab if tab_id is omitted). Use this after or alongside get_active_tab when answering questions about what the user is currently viewing.",
                 properties: [
                     "tab_id": prop("string", "Optional Tab UUID. Defaults to the active tab."),
                     "max_chars": prop("integer", "Maximum number of characters to return (default 12000, max 40000).")

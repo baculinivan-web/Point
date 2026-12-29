@@ -13,20 +13,24 @@ public enum PointMCPAutoConnectAdapter {
     public struct Config: Sendable {
         public let providerID: String
         public let connectorName: String
+        public let preNavigationSteps: [[String]]
         public let addButtonKeywords: [String]
         public let submitButtonKeywords: [String]
         public let nameInputKeywords: [String]
         public let urlInputKeywords: [String]
+        public let authNoneKeywords: [String]
         public let consentKeywords: [String]
 
         public var jsDictionary: [String: Any] {
             [
                 "providerID": providerID,
                 "connectorName": connectorName,
+                "preNavigationSteps": preNavigationSteps,
                 "addButtonKeywords": addButtonKeywords,
                 "submitButtonKeywords": submitButtonKeywords,
                 "nameInputKeywords": nameInputKeywords,
                 "urlInputKeywords": urlInputKeywords,
+                "authNoneKeywords": authNoneKeywords,
                 "consentKeywords": consentKeywords
             ]
         }
@@ -41,88 +45,104 @@ public enum PointMCPAutoConnectAdapter {
             Config(
                 providerID: provider.rawValue,
                 connectorName: connectorName,
+                preNavigationSteps: [],
                 addButtonKeywords: [
                     "add custom connector",
                     "custom connector",
+                    "+ add",
                     "add connector",
-                    "add integration",
                     "добавить коннектор",
                     "пользовательский коннектор"
                 ],
                 submitButtonKeywords: ["add", "connect", "save", "добавить", "подключить", "сохранить"],
                 nameInputKeywords: ["name", "connector name", "название", "имя"],
-                urlInputKeywords: ["url", "remote mcp", "server url", "https://", "ссылка"],
+                urlInputKeywords: ["remote mcp server url", "remote mcp", "server url", "url", "https://", "ссылка"],
+                authNoneKeywords: ["no sign-in", "no authentication", "none", "без входа"],
                 consentKeywords: ["trust", "understand", "agree", "consent", "подтверждаю", "доверяю"]
             )
         case .chatgpt:
             Config(
                 providerID: provider.rawValue,
                 connectorName: connectorName,
+                preNavigationSteps: [],
                 addButtonKeywords: [
-                    "create",
-                    "add custom",
+                    "add custom mcp server",
+                    "create an mcp app",
                     "new connector",
+                    "create",
                     "add connector",
                     "add mcp",
-                    "custom mcp",
                     "создать",
-                    "добавить коннектор",
                     "добавить mcp"
                 ],
-                submitButtonKeywords: ["create", "add", "connect", "save", "создать", "добавить", "подключить"],
+                submitButtonKeywords: ["create", "connect", "add", "save", "создать", "подключить", "добавить"],
                 nameInputKeywords: ["name", "app name", "connector name", "название"],
                 urlInputKeywords: ["mcp server url", "server url", "url", "https://", "ссылка"],
+                authNoneKeywords: ["no authentication", "no auth", "none", "без аутентификации"],
                 consentKeywords: ["trust", "i trust", "understand", "agree", "доверяю", "подтверждаю"]
             )
         case .perplexity:
             Config(
                 providerID: provider.rawValue,
                 connectorName: connectorName,
+                preNavigationSteps: [
+                    ["plugins", "connectors", "плагины"],
+                    ["add custom", "добавить"],
+                    ["add mcp connector", "mcp connector"],
+                    ["remote", "удалённый"]
+                ],
                 addButtonKeywords: [
+                    "add mcp connector",
                     "add custom",
                     "add connector",
-                    "add mcp",
-                    "new connector",
-                    "custom connector",
-                    "добавить",
-                    "подключить mcp"
+                    "добавить"
                 ],
-                submitButtonKeywords: ["add", "connect", "save", "create", "добавить", "подключить", "сохранить"],
+                submitButtonKeywords: ["add as plugin", "add", "connect", "save", "добавить", "подключить"],
                 nameInputKeywords: ["name", "server name", "connector name", "название"],
-                urlInputKeywords: ["url", "mcp url", "server url", "endpoint", "https://"],
-                consentKeywords: ["trust", "agree", "understand", "доверяю", "подтверждаю"]
+                urlInputKeywords: ["mcp server url", "server url", "url", "endpoint", "https://"],
+                authNoneKeywords: ["none", "no auth", "no authentication", "нет"],
+                consentKeywords: ["understand", "risks", "trust", "agree", "подтверждаю", "доверяю"]
             )
         case .mistral:
             Config(
                 providerID: provider.rawValue,
                 connectorName: connectorName,
+                preNavigationSteps: [
+                    ["intelligence", "интеллект"],
+                    ["connectors", "коннекторы"],
+                    ["+ add connector", "add connector", "добавить коннектор"],
+                    ["custom mcp connector", "custom mcp"]
+                ],
                 addButtonKeywords: [
+                    "+ add connector",
                     "add connector",
-                    "custom connector",
-                    "add custom",
-                    "connect mcp",
-                    "new connector",
+                    "custom mcp connector",
                     "добавить коннектор"
                 ],
-                submitButtonKeywords: ["connect", "add", "save", "create", "подключить", "добавить", "сохранить"],
-                nameInputKeywords: ["name", "connector name", "название"],
-                urlInputKeywords: ["url", "server url", "mcp", "https://"],
+                submitButtonKeywords: ["save", "connect", "add", "create", "сохранить", "подключить", "добавить"],
+                nameInputKeywords: ["connector name", "name", "название"],
+                urlInputKeywords: ["connector server url", "server url", "endpoint", "url", "https://"],
+                authNoneKeywords: ["none", "no auth", "no authentication", "нет"],
                 consentKeywords: ["trust", "agree", "understand", "доверяю", "подтверждаю"]
             )
         case .gemini:
             Config(
                 providerID: provider.rawValue,
                 connectorName: connectorName,
+                preNavigationSteps: [
+                    ["connected apps", "custom apps", "подключённые приложения"]
+                ],
                 addButtonKeywords: [
+                    "+ custom",
+                    "add a custom app",
+                    "add custom app",
                     "add custom",
-                    "add mcp",
-                    "connect app",
-                    "add connector",
                     "добавить"
                 ],
                 submitButtonKeywords: ["add", "connect", "save", "добавить", "подключить", "сохранить"],
                 nameInputKeywords: ["name", "app name", "название"],
-                urlInputKeywords: ["url", "server url", "mcp", "https://"],
+                urlInputKeywords: ["mcp server url", "server url", "url", "https://"],
+                authNoneKeywords: ["no auth", "no authentication", "none", "public"],
                 consentKeywords: ["trust", "agree", "understand", "allow", "доверяю", "разрешить"]
             )
         case .deepseek, .grok, .copilot:
@@ -221,11 +241,11 @@ public enum PointMCPAutoConnectAdapter {
 
     const findButtonByKeywords = (root, keywords) => {
       const normalizedKeywords = (keywords || []).map(norm).filter(Boolean);
-      const candidates = Array.from(root.querySelectorAll('button, [role="button"], a[role="button"]')).filter(isVisible);
+      const candidates = Array.from(root.querySelectorAll('button, [role="button"], [role="tab"], [role="menuitem"], a')).filter(isVisible);
       for (const keyword of normalizedKeywords) {
         for (const el of candidates) {
           const haystack = norm((el.textContent || '') + ' ' + (el.getAttribute('aria-label') || ''));
-          if (haystack && (haystack === keyword || haystack.includes(keyword))) {
+          if (haystack && haystack.length <= 120 && (haystack === keyword || haystack.includes(keyword))) {
             return el;
           }
         }
@@ -284,6 +304,30 @@ public enum PointMCPAutoConnectAdapter {
     let formContainer = activeDialog() || document;
     let inputs = findConnectorInputs(formContainer, config?.nameInputKeywords, config?.urlInputKeywords);
 
+    if (!inputs.urlInput && Array.isArray(config?.preNavigationSteps)) {
+      for (const stepKeywords of config.preNavigationSteps) {
+        const container = activeDialog() || document;
+        const alreadyOpen = findConnectorInputs(container, config?.nameInputKeywords, config?.urlInputKeywords);
+        if (alreadyOpen.urlInput) {
+          formContainer = container;
+          inputs = alreadyOpen;
+          break;
+        }
+        const stepButton = await waitUntil(
+          () => findButtonByKeywords(document, stepKeywords),
+          Math.min(maxWait, 1500)
+        );
+        if (!stepButton) continue;
+        stepButton.click();
+        await delay(300);
+        if (hasExistingConnector(connectorName, mcpURL)) {
+          return { status: 'already_connected' };
+        }
+      }
+      formContainer = activeDialog() || document;
+      inputs = findConnectorInputs(formContainer, config?.nameInputKeywords, config?.urlInputKeywords);
+    }
+
     if (!inputs.urlInput) {
       const addButton = await waitUntil(
         () => findButtonByKeywords(document, config?.addButtonKeywords),
@@ -313,6 +357,14 @@ public enum PointMCPAutoConnectAdapter {
     }
     setReactInputValue(inputs.urlInput, mcpURL);
     await delay(150);
+
+    // Prefer "No authentication" / "None" if an explicit auth option is visible.
+    if (Array.isArray(config?.authNoneKeywords) && config.authNoneKeywords.length > 0) {
+      const authOption = findButtonByKeywords(formContainer, config.authNoneKeywords);
+      if (authOption && authOption.tagName !== 'A') {
+        try { authOption.click(); await delay(100); } catch (_) {}
+      }
+    }
 
     // If a trust/consent checkbox is present and unchecked, pause right there so the user explicitly consents.
     const checkboxes = Array.from(formContainer.querySelectorAll('input[type="checkbox"], [role="checkbox"]')).filter(isVisible);
