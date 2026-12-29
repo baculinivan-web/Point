@@ -1,0 +1,623 @@
+import AppKit
+import BrowserCore
+import BrowserEngine
+import Foundation
+import Observation
+
+/// Handles MCP Streamable HTTP JSON-RPC 2.0 requests against an active standard `BrowserWindowModel`.
+@MainActor
+public final class PointMCPServer {
+    public init() {}
+
+    public func handleJSONRPC(
+        _ rawBody: String,
+        windowProvider: @MainActor () -> BrowserWindowModel?
+    ) async -> PointMCPRelayReply {
+        guard let data = rawBody.data(using: .utf8),
+              let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+        else {
+            return errorReply(id: nil, code: -32700, message: "Parse error: invalid JSON")
+        }
+
+        guard let method = object["method"] as? String else {
+            return errorReply(id: object["id"], code: -32600, message: "Invalid Request: missing method")
+        }
+
+        let requestID = object["id"]
+        let params = object["params"] as? [String: Any] ?? [:]
+
+        // JSON-RPC notifications have no `id` and expect 202 Accepted with empty body.
+        if requestID == nil {
+            if method == "notifications/initialized" || method == "notifications/cancelled" {
+                return PointMCPRelayReply(status: 202, contentType: nil, body: "")
+            }
+            return PointMCPRelayReply(status: 202, contentType: nil, body: "")
+        }
+
+        switch method {
+        case "initialize":
+            let requestedVersion = params["protocolVersion"] as? String
+            let negotiatedVersion = requestedVersion.flatMap {
+                PointMCPProtocol.supportedProtocolVersions.contains($0) ? $0 : nil
+            } ?? PointMCPProtocol.protocolVersion
+            let result: [String: Any] = [
+                "protocolVersion": negotiatedVersion,
+                "capabilities": [
+                    "tools": ["listChanged": false]
+                ],
+                "serverInfo": [
+                    "name": PointMCPProtocol.serverName,
+                    "version": PointMCPProtocol.serverVersion
+                ]
+            ]
+            return successReply(id: requestID, result: result)
+
+        case "ping":
+            return successReply(id: requestID, result: [:])
+
+        case "tools/list":
+            return successReply(
+                id: requestID,
+                result: ["tools": PointMCPProtocol.toolDefinitions]
+            )
+
+        case "tools/call":
+            guard let rawName = params["name"] as? String,
+                  let toolName = PointMCPToolName(rawValue: rawName)
+            else {
+                return errorReply(id: requestID, code: -32602, message: "Unknown MCP tool")
+            }
+            let arguments = params["arguments"] as? [String: Any] ?? [:]
+            guard let model = windowProvider(), !model.isPrivate else {
+                return toolErrorReply(id: requestID, message: "No active standard Point browser window is available.")
+            }
+            return await executeTool(toolName, arguments: arguments, id: requestID, in: model)
+
+        default:
+            return errorReply(id: requestID, code: -32601, message: "Method not found: \(method)")
+        }
+    }
+
+    private func executeTool(
+        _ tool: PointMCPToolName,
+        arguments: [String: Any],
+        id: Any?,
+        in model: BrowserWindowModel
+    ) async -> PointMCPRelayReply {
+        switch tool {
+        case .listSpaces:
+            let items: [[String: Any]] = model.sortedSpaces.map { space in
+                [
+                    "id": space.id.rawValue.uuidString,
+                    "name": space.name,
+                    "is_selected": space.id == model.selectedSpaceID,
+                    "is_bookmarks": space.id == .bookmarks
+                ]
+            }
+            return toolJSONReply(id: id, payload: [
+                "selected_space_id": model.selectedSpaceID.rawValue.uuidString,
+                "spaces": items
+            ])
+
+        case .listFolders:
+            let spaceFilter = parseSpaceID(arguments["space_id"])
+            let filtered = model.folders
+                .filter { !$0.isSplit && (spaceFilter == nil || $0.spaceID == spaceFilter) }
+                .sorted { $0.position < $1.position }
+            let items: [[String: Any]] = filtered.map { folder in
+                var entry: [String: Any] = [
+                    "id": folder.id.rawValue.uuidString,
+                    "name": folder.name,
+                    "space_id": folder.spaceID.rawValue.uuidString,
+                    "is_expanded": folder.isExpanded,
+                    "tab_count": model.tabCount(in: folder.id)
+                ]
+                if let parentID = folder.parentID {
+                    entry["parent_folder_id"] = parentID.rawValue.uuidString
+                }
+                return entry
+            }
+            return toolJSONReply(id: id, payload: ["folders": items])
+
+        case .listTabs:
+            let spaceFilter = parseSpaceID(arguments["space_id"])
+            let folderFilter = parseFolderID(arguments["folder_id"])
+            let filtered = model.tabs
+                .filter { tab in
+                    guard !tab.isSettings else { return false }
+                    if let spaceFilter, tab.spaceID != spaceFilter { return false }
+                    if let folderFilter, tab.folderID != folderFilter { return false }
+                    return true
+                }
+                .sorted { $0.position < $1.position }
+            return toolJSONReply(id: id, payload: [
+                "active_tab_id": model.selectedTabID?.rawValue.uuidString as Any,
+                "tabs": filtered.map { serializeTab($0, isActive: $0.id == model.selectedTabID) }
+            ])
+
+        case .getActiveTab:
+            guard let tab = model.activeTab, !tab.isSettings else {
+                return toolJSONReply(id: id, payload: ["active_tab": NSNull()])
+            }
+            return toolJSONReply(id: id, payload: [
+                "active_tab": serializeTab(tab, isActive: true)
+            ])
+
+        case .readTabContent:
+            let targetTab: BrowserTab?
+            if let tabID = parseTabID(arguments["tab_id"]) {
+                targetTab = model.tabs.first { $0.id == tabID && !$0.isSettings }
+            } else {
+                targetTab = model.activeTab.flatMap { $0.isSettings ? nil : $0 }
+            }
+            guard let targetTab else {
+                return toolErrorReply(id: id, message: "Tab not found.")
+            }
+            let maxChars = min(max((arguments["max_chars"] as? Int) ?? 12_000, 256), 40_000)
+            guard let engine = targetTab.engine else {
+                return toolJSONReply(id: id, payload: [
+                    "tab_id": targetTab.id.rawValue.uuidString,
+                    "title": targetTab.displayTitle,
+                    "url": targetTab.url?.absoluteString ?? "",
+                    "status": "unloaded",
+                    "content": ""
+                ])
+            }
+            let context = await engine.extractReadablePageContent(maxLength: maxChars)
+            return toolJSONReply(id: id, payload: [
+                "tab_id": targetTab.id.rawValue.uuidString,
+                "title": context?.title ?? targetTab.displayTitle,
+                "url": context?.url.absoluteString ?? targetTab.url?.absoluteString ?? "",
+                "selected_text": context?.selectedText ?? "",
+                "meta_description": context?.metaDescription ?? "",
+                "content": context?.mainText ?? ""
+            ])
+
+        default:
+            return await executeActionTool(tool, arguments: arguments, id: id, in: model)
+        }
+    }
+
+    private func executeActionTool(
+        _ tool: PointMCPToolName,
+        arguments: [String: Any],
+        id: Any?,
+        in model: BrowserWindowModel
+    ) async -> PointMCPRelayReply {
+        switch tool {
+        case .openTab:
+            guard let rawURL = arguments["url"] as? String,
+                  let url = PointMCPProtocol.validatedWebURL(from: rawURL)
+            else {
+                return toolErrorReply(id: id, message: "Invalid URL. Only http and https URLs without credentials are allowed.")
+            }
+            let background = (arguments["background"] as? Bool) ?? false
+            let tab = model.openTab(url: url, inBackground: background)
+            return toolJSONReply(id: id, payload: [
+                "opened": true,
+                "tab": serializeTab(tab, isActive: tab.id == model.selectedTabID)
+            ])
+
+        case .closeTab:
+            guard let tabID = parseTabID(arguments["tab_id"]),
+                  model.tabs.contains(where: { $0.id == tabID && !$0.isSettings })
+            else {
+                return toolErrorReply(id: id, message: "Tab not found.")
+            }
+            model.closeTab(tabID)
+            return toolJSONReply(id: id, payload: [
+                "closed": true,
+                "tab_id": tabID.rawValue.uuidString
+            ])
+
+        case .activateTab:
+            guard let tabID = parseTabID(arguments["tab_id"]),
+                  let tab = model.tabs.first(where: { $0.id == tabID && !$0.isSettings })
+            else {
+                return toolErrorReply(id: id, message: "Tab not found.")
+            }
+            if tab.spaceID != model.selectedSpaceID {
+                model.selectSpace(tab.spaceID)
+            }
+            model.selectTab(tab.id)
+            return toolJSONReply(id: id, payload: [
+                "activated": true,
+                "tab": serializeTab(tab, isActive: true)
+            ])
+
+        case .createFolder:
+            let name = (arguments["name"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            guard !name.isEmpty else {
+                return toolErrorReply(id: id, message: "Folder name cannot be empty.")
+            }
+            let parentID = parseFolderID(arguments["parent_folder_id"])
+            let tabIDs = parseTabIDSet(arguments["tab_ids"]).filter { tabID in
+                model.tabs.contains { $0.id == tabID && !$0.isSettings }
+            }
+            let folderID = model.createFolder(
+                inside: parentID,
+                containing: tabIDs
+            )
+            model.renameFolder(folderID, to: name)
+            return toolJSONReply(id: id, payload: [
+                "created": true,
+                "folder_id": folderID.rawValue.uuidString,
+                "name": name
+            ])
+
+        case .renameFolder:
+            guard let folderID = parseFolderID(arguments["folder_id"]),
+                  model.folders.contains(where: { $0.id == folderID && !$0.isSplit })
+            else {
+                return toolErrorReply(id: id, message: "Folder not found.")
+            }
+            let name = (arguments["name"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            guard !name.isEmpty else {
+                return toolErrorReply(id: id, message: "Folder name cannot be empty.")
+            }
+            model.renameFolder(folderID, to: name)
+            return toolJSONReply(id: id, payload: [
+                "renamed": true,
+                "folder_id": folderID.rawValue.uuidString,
+                "name": name
+            ])
+
+        case .moveTabsToFolder:
+            let tabIDs = parseTabIDSet(arguments["tab_ids"]).filter { tabID in
+                model.tabs.contains { $0.id == tabID && !$0.isSettings }
+            }
+            guard !tabIDs.isEmpty else {
+                return toolErrorReply(id: id, message: "No valid tab_ids provided.")
+            }
+            let folderID = parseFolderID(arguments["folder_id"])
+            if let folderID, !model.folders.contains(where: { $0.id == folderID && !$0.isSplit }) {
+                return toolErrorReply(id: id, message: "Destination folder not found.")
+            }
+            model.moveTabs(tabIDs, to: folderID)
+            return toolJSONReply(id: id, payload: [
+                "moved": tabIDs.count,
+                "folder_id": folderID?.rawValue.uuidString as Any
+            ])
+
+        case .moveTabsToSpace:
+            let tabIDs = parseTabIDSet(arguments["tab_ids"]).filter { tabID in
+                model.tabs.contains { $0.id == tabID && !$0.isSettings }
+            }
+            guard !tabIDs.isEmpty else {
+                return toolErrorReply(id: id, message: "No valid tab_ids provided.")
+            }
+            guard let spaceID = parseSpaceID(arguments["space_id"]),
+                  model.spaces.contains(where: { $0.id == spaceID })
+            else {
+                return toolErrorReply(id: id, message: "Destination Space not found.")
+            }
+            for tabID in tabIDs {
+                model.moveTab(tabID, toSpace: spaceID)
+            }
+            return toolJSONReply(id: id, payload: [
+                "moved": tabIDs.count,
+                "space_id": spaceID.rawValue.uuidString
+            ])
+
+        default:
+            return errorReply(id: id, code: -32601, message: "Unhandled tool")
+        }
+    }
+
+    private func serializeTab(_ tab: BrowserTab, isActive: Bool) -> [String: Any] {
+        var entry: [String: Any] = [
+            "id": tab.id.rawValue.uuidString,
+            "title": tab.displayTitle,
+            "url": tab.url?.absoluteString ?? "",
+            "space_id": tab.spaceID.rawValue.uuidString,
+            "is_pinned": tab.isPinned,
+            "is_active": isActive,
+            "is_loaded": tab.engine != nil
+        ]
+        if let folderID = tab.folderID {
+            entry["folder_id"] = folderID.rawValue.uuidString
+        }
+        return entry
+    }
+
+    private func parseTabID(_ raw: Any?) -> TabID? {
+        (raw as? String).flatMap(UUID.init(uuidString:)).map(TabID.init)
+    }
+
+    private func parseFolderID(_ raw: Any?) -> TabFolderID? {
+        (raw as? String).flatMap(UUID.init(uuidString:)).map(TabFolderID.init)
+    }
+
+    private func parseSpaceID(_ raw: Any?) -> TabSpaceID? {
+        (raw as? String).flatMap(UUID.init(uuidString:)).map(TabSpaceID.init)
+    }
+
+    private func parseTabIDSet(_ raw: Any?) -> Set<TabID> {
+        guard let array = raw as? [String] else { return [] }
+        return Set(array.compactMap(UUID.init(uuidString:)).map(TabID.init))
+    }
+
+    private func toolJSONReply(id: Any?, payload: [String: Any]) -> PointMCPRelayReply {
+        let prettyText = serializeJSON(payload) ?? "{}"
+        return successReply(id: id, result: [
+            "content": [
+                ["type": "text", "text": prettyText]
+            ],
+            "isError": false
+        ])
+    }
+
+    private func toolErrorReply(id: Any?, message: String) -> PointMCPRelayReply {
+        successReply(id: id, result: [
+            "content": [
+                ["type": "text", "text": message]
+            ],
+            "isError": true
+        ])
+    }
+
+    private func successReply(id: Any?, result: [String: Any]) -> PointMCPRelayReply {
+        let body = serializeJSON([
+            "jsonrpc": "2.0",
+            "id": id ?? NSNull(),
+            "result": result
+        ]) ?? "{}"
+        return PointMCPRelayReply(status: 200, contentType: "application/json", body: body)
+    }
+
+    private func errorReply(id: Any?, code: Int, message: String) -> PointMCPRelayReply {
+        let body = serializeJSON([
+            "jsonrpc": "2.0",
+            "id": id ?? NSNull(),
+            "error": ["code": code, "message": message]
+        ]) ?? "{}"
+        return PointMCPRelayReply(status: 200, contentType: "application/json", body: body)
+    }
+
+    private func serializeJSON(_ object: [String: Any]) -> String? {
+        guard JSONSerialization.isValidJSONObject(object),
+              let data = try? JSONSerialization.data(withJSONObject: object, options: [.sortedKeys])
+        else { return nil }
+        return String(data: data, encoding: .utf8)
+    }
+}
+
+/// Shared coordinator managing Point's MCP relay connection, Keychain capability secret,
+/// active standard window lookup, and one-click AI connector auto-setup.
+@MainActor
+@Observable
+public final class PointMCPService {
+    public static let shared = PointMCPService()
+
+    public private(set) var isEnabled: Bool
+    public private(set) var relayBaseURLString: String
+    public private(set) var connectionState: PointMCPConnectionState = .disabled
+    public private(set) var isAutoConnecting = false
+    public private(set) var lastAutoConnectMessage: String?
+
+    @ObservationIgnored private let defaults: UserDefaults
+    @ObservationIgnored private let secretStore: any PointMCPSecretStore
+    @ObservationIgnored private let server = PointMCPServer()
+    @ObservationIgnored private var relayClient: PointMCPRelayClient?
+    @ObservationIgnored private var cachedSecret: String?
+    @ObservationIgnored private var standardWindows: [WeakWindowBox] = []
+    @ObservationIgnored private var autoConnectTask: Task<Void, Never>?
+
+    private final class WeakWindowBox {
+        weak var value: BrowserWindowModel?
+        init(_ value: BrowserWindowModel) { self.value = value }
+    }
+
+    public init(
+        defaults: UserDefaults = .standard,
+        secretStore: any PointMCPSecretStore = KeychainPointMCPSecretStore()
+    ) {
+        self.defaults = defaults
+        self.secretStore = secretStore
+        self.isEnabled = PointMCPRelaySettings.isEnabled(defaults: defaults)
+        self.relayBaseURLString = PointMCPRelaySettings.relayBaseURLString(defaults: defaults)
+    }
+
+    public var relayBaseURL: URL? {
+        PointMCPRelaySettings.normalizedBaseURL(from: relayBaseURLString)
+    }
+
+    public var capabilityURL: URL? {
+        guard let baseURL = relayBaseURL else { return nil }
+        return PointMCPRelaySettings.capabilityURL(baseURL: baseURL, secret: currentSecret())
+    }
+
+    public var maskedCapabilityURL: String {
+        guard let url = capabilityURL else { return "" }
+        return PointMCPRelaySettings.maskedCapabilityURL(url)
+    }
+
+    public func registerWindow(_ model: BrowserWindowModel) {
+        guard !model.isPrivate else { return }
+        standardWindows.removeAll { $0.value == nil || $0.value === model }
+        standardWindows.insert(WeakWindowBox(model), at: 0)
+        if isEnabled {
+            startIfEnabled()
+        }
+    }
+
+    public func unregisterWindow(_ model: BrowserWindowModel) {
+        standardWindows.removeAll { $0.value == nil || $0.value === model }
+    }
+
+    public func startIfEnabled() {
+        guard isEnabled else {
+            relayClient?.disconnect()
+            connectionState = .disabled
+            return
+        }
+        guard let baseURL = relayBaseURL,
+              let wsURL = PointMCPRelaySettings.webSocketURL(baseURL: baseURL, secret: currentSecret())
+        else {
+            connectionState = .offline(reason: BrowserLocalization.string("mcp_invalid_relay_url"))
+            return
+        }
+        ensureRelayClient().connect(to: wsURL)
+    }
+
+    public func stop() {
+        autoConnectTask?.cancel()
+        autoConnectTask = nil
+        relayClient?.disconnect()
+        connectionState = .disabled
+    }
+
+    public func setEnabled(_ enabled: Bool) {
+        guard isEnabled != enabled else { return }
+        isEnabled = enabled
+        PointMCPRelaySettings.setEnabled(enabled, defaults: defaults)
+        if enabled {
+            startIfEnabled()
+        } else {
+            relayClient?.disconnect()
+            connectionState = .disabled
+        }
+    }
+
+    @discardableResult
+    public func setRelayBaseURL(_ rawValue: String) -> Bool {
+        let trimmed = rawValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmed.isEmpty {
+            PointMCPRelaySettings.setRelayBaseURLString("", defaults: defaults)
+            relayBaseURLString = PointMCPRelaySettings.defaultRelayBaseURLString
+            if isEnabled { startIfEnabled() }
+            return true
+        }
+        guard let normalized = PointMCPRelaySettings.normalizedBaseURL(from: trimmed) else {
+            return false
+        }
+        PointMCPRelaySettings.setRelayBaseURLString(normalized.absoluteString, defaults: defaults)
+        relayBaseURLString = normalized.absoluteString
+        if isEnabled { startIfEnabled() }
+        return true
+    }
+
+    public func resetRelayBaseURLToDefault() {
+        _ = setRelayBaseURL("")
+    }
+
+    @discardableResult
+    public func copyCapabilityURL(to pasteboard: NSPasteboard = .general) -> Bool {
+        guard let url = capabilityURL else { return false }
+        pasteboard.clearContents()
+        return pasteboard.setString(url.absoluteString, forType: .string)
+    }
+
+    /// Regenerates the 256-bit capability secret in Keychain, immediately revoking the previous URL.
+    public func regenerateCapabilitySecret() {
+        cachedSecret = secretStore.regenerateSecret()
+        if isEnabled {
+            relayClient?.disconnect()
+            startIfEnabled()
+        }
+    }
+
+    /// One-click auto-connect for supported Remote MCP AI providers (Claude, ChatGPT, Perplexity, Mistral, Gemini).
+    public func connectToSelectedAI(
+        in model: BrowserWindowModel,
+        pasteboard: NSPasteboard = .general
+    ) {
+        guard !model.isPrivate,
+              let provider = model.configuredSideAppAIProvider,
+              let descriptor = PointMCPProviderDescriptor.descriptor(for: provider)
+        else { return }
+
+        if !isEnabled {
+            setEnabled(true)
+        }
+        guard let mcpURL = capabilityURL else {
+            lastAutoConnectMessage = BrowserLocalization.string("mcp_invalid_relay_url")
+            return
+        }
+
+        autoConnectTask?.cancel()
+        isAutoConnecting = true
+        lastAutoConnectMessage = nil
+
+        model.openSideApp()
+        let engine = model.ensureSideAppEngine(for: model.sideApp)
+        model.sideApp.hasLoadedInitialURL = true
+        engine.load(descriptor.connectorSettingsURL)
+
+        autoConnectTask = Task { @MainActor [weak self, weak model, weak engine] in
+            defer { self?.isAutoConnecting = false }
+            // Wait for navigation to finish (up to 6s) before running DOM auto-connect.
+            for _ in 0..<30 {
+                try? await Task.sleep(for: .milliseconds(200))
+                guard !Task.isCancelled, let engine else { return }
+                if !engine.isLoading, engine.url != nil {
+                    break
+                }
+            }
+            try? await Task.sleep(for: .milliseconds(450))
+            guard !Task.isCancelled, let self, let model, let engine else { return }
+
+            let status = await engine.runMCPAutoConnect(
+                provider: provider,
+                mcpURL: mcpURL,
+                timeoutMilliseconds: 5_000
+            )
+            switch status {
+            case .connected:
+                let message = BrowserLocalization.string("mcp_autoconnect_done", provider.displayName)
+                self.lastAutoConnectMessage = message
+                model.showToast(message)
+            case .alreadyConnected:
+                let message = BrowserLocalization.string("mcp_autoconnect_already", provider.displayName)
+                self.lastAutoConnectMessage = message
+                model.showToast(message)
+            case .awaitingConfirmation:
+                _ = self.copyCapabilityURL(to: pasteboard)
+                let message = BrowserLocalization.string("mcp_autoconnect_confirm", provider.displayName)
+                self.lastAutoConnectMessage = message
+                model.showToast(message)
+            case .fallbackNeeded:
+                _ = self.copyCapabilityURL(to: pasteboard)
+                let message = BrowserLocalization.string("mcp_autoconnect_fallback", provider.displayName)
+                self.lastAutoConnectMessage = message
+                model.showToast(message)
+            }
+        }
+    }
+
+    func activeStandardWindow() -> BrowserWindowModel? {
+        standardWindows.removeAll { $0.value == nil }
+        if let key = standardWindows.first(where: { $0.value?.hostWindow?.isKeyWindow == true })?.value {
+            return key
+        }
+        return standardWindows.first?.value
+    }
+
+    private func currentSecret() -> String {
+        if let cachedSecret, PointMCPRelaySettings.isValidSecret(cachedSecret) {
+            return cachedSecret
+        }
+        let resolved = secretStore.loadOrCreateSecret()
+        cachedSecret = resolved
+        return resolved
+    }
+
+    private func ensureRelayClient() -> PointMCPRelayClient {
+        if let relayClient { return relayClient }
+        let client = PointMCPRelayClient(
+            requestHandler: { [weak self] rawBody in
+                guard let self else {
+                    return PointMCPRelayReply(status: 503, body: "{\"error\":\"unavailable\"}")
+                }
+                return await self.server.handleJSONRPC(rawBody) { [weak self] in
+                    self?.activeStandardWindow()
+                }
+            },
+            onStateChange: { [weak self] newState in
+                self?.connectionState = newState
+            }
+        )
+        relayClient = client
+        return client
+    }
+}

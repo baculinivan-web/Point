@@ -1,0 +1,337 @@
+import BrowserCore
+import Foundation
+
+public enum PointMCPAutoConnectStatus: Equatable, Sendable {
+    case connected
+    case alreadyConnected
+    case awaitingConfirmation
+    case fallbackNeeded(reason: String)
+}
+
+/// Modular provider adapters for one-click Remote MCP connector setup inside a Side App `WKWebView`.
+public enum PointMCPAutoConnectAdapter {
+    public struct Config: Sendable {
+        public let providerID: String
+        public let connectorName: String
+        public let addButtonKeywords: [String]
+        public let submitButtonKeywords: [String]
+        public let nameInputKeywords: [String]
+        public let urlInputKeywords: [String]
+        public let consentKeywords: [String]
+
+        public var jsDictionary: [String: Any] {
+            [
+                "providerID": providerID,
+                "connectorName": connectorName,
+                "addButtonKeywords": addButtonKeywords,
+                "submitButtonKeywords": submitButtonKeywords,
+                "nameInputKeywords": nameInputKeywords,
+                "urlInputKeywords": urlInputKeywords,
+                "consentKeywords": consentKeywords
+            ]
+        }
+    }
+
+    public static func config(
+        for provider: SideAppAIProvider,
+        connectorName: String = "Point"
+    ) -> Config? {
+        switch provider {
+        case .claude:
+            Config(
+                providerID: provider.rawValue,
+                connectorName: connectorName,
+                addButtonKeywords: [
+                    "add custom connector",
+                    "custom connector",
+                    "add connector",
+                    "add integration",
+                    "добавить коннектор",
+                    "пользовательский коннектор"
+                ],
+                submitButtonKeywords: ["add", "connect", "save", "добавить", "подключить", "сохранить"],
+                nameInputKeywords: ["name", "connector name", "название", "имя"],
+                urlInputKeywords: ["url", "remote mcp", "server url", "https://", "ссылка"],
+                consentKeywords: ["trust", "understand", "agree", "consent", "подтверждаю", "доверяю"]
+            )
+        case .chatgpt:
+            Config(
+                providerID: provider.rawValue,
+                connectorName: connectorName,
+                addButtonKeywords: [
+                    "create",
+                    "add custom",
+                    "new connector",
+                    "add connector",
+                    "add mcp",
+                    "custom mcp",
+                    "создать",
+                    "добавить коннектор",
+                    "добавить mcp"
+                ],
+                submitButtonKeywords: ["create", "add", "connect", "save", "создать", "добавить", "подключить"],
+                nameInputKeywords: ["name", "app name", "connector name", "название"],
+                urlInputKeywords: ["mcp server url", "server url", "url", "https://", "ссылка"],
+                consentKeywords: ["trust", "i trust", "understand", "agree", "доверяю", "подтверждаю"]
+            )
+        case .perplexity:
+            Config(
+                providerID: provider.rawValue,
+                connectorName: connectorName,
+                addButtonKeywords: [
+                    "add custom",
+                    "add connector",
+                    "add mcp",
+                    "new connector",
+                    "custom connector",
+                    "добавить",
+                    "подключить mcp"
+                ],
+                submitButtonKeywords: ["add", "connect", "save", "create", "добавить", "подключить", "сохранить"],
+                nameInputKeywords: ["name", "server name", "connector name", "название"],
+                urlInputKeywords: ["url", "mcp url", "server url", "endpoint", "https://"],
+                consentKeywords: ["trust", "agree", "understand", "доверяю", "подтверждаю"]
+            )
+        case .mistral:
+            Config(
+                providerID: provider.rawValue,
+                connectorName: connectorName,
+                addButtonKeywords: [
+                    "add connector",
+                    "custom connector",
+                    "add custom",
+                    "connect mcp",
+                    "new connector",
+                    "добавить коннектор"
+                ],
+                submitButtonKeywords: ["connect", "add", "save", "create", "подключить", "добавить", "сохранить"],
+                nameInputKeywords: ["name", "connector name", "название"],
+                urlInputKeywords: ["url", "server url", "mcp", "https://"],
+                consentKeywords: ["trust", "agree", "understand", "доверяю", "подтверждаю"]
+            )
+        case .gemini:
+            Config(
+                providerID: provider.rawValue,
+                connectorName: connectorName,
+                addButtonKeywords: [
+                    "add custom",
+                    "add mcp",
+                    "connect app",
+                    "add connector",
+                    "добавить"
+                ],
+                submitButtonKeywords: ["add", "connect", "save", "добавить", "подключить", "сохранить"],
+                nameInputKeywords: ["name", "app name", "название"],
+                urlInputKeywords: ["url", "server url", "mcp", "https://"],
+                consentKeywords: ["trust", "agree", "understand", "allow", "доверяю", "разрешить"]
+            )
+        case .deepseek, .grok, .copilot:
+            nil
+        }
+    }
+
+    public static func parseResult(_ raw: Any?) -> PointMCPAutoConnectStatus {
+        guard let dict = raw as? [String: Any],
+              let status = dict["status"] as? String
+        else {
+            return .fallbackNeeded(reason: "evaluation_failed")
+        }
+        switch status {
+        case "connected":
+            return .connected
+        case "already_connected":
+            return .alreadyConnected
+        case "awaiting_confirmation":
+            return .awaitingConfirmation
+        default:
+            return .fallbackNeeded(reason: (dict["reason"] as? String) ?? status)
+        }
+    }
+
+    public static let autoConnectScript: String = """
+    const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+    const norm = (value) => String(value || '').replace(/\\s+/g, ' ').trim().toLowerCase();
+
+    const isVisible = (el) => {
+      if (!el || !el.isConnected) return false;
+      if (el.disabled || el.getAttribute('aria-disabled') === 'true') return false;
+      const style = window.getComputedStyle(el);
+      if (!style || style.display === 'none' || style.visibility === 'hidden' || style.opacity === '0') {
+        return false;
+      }
+      const rect = el.getBoundingClientRect();
+      return rect.width > 12 && rect.height > 12;
+    };
+
+    const labelTextForInput = (input) => {
+      const parts = [
+        input.getAttribute('aria-label'),
+        input.getAttribute('placeholder'),
+        input.getAttribute('name'),
+        input.id
+      ];
+      if (input.id) {
+        const label = document.querySelector(`label[for="${CSS.escape(input.id)}"]`);
+        if (label) parts.push(label.textContent);
+      }
+      const wrappingLabel = input.closest('label');
+      if (wrappingLabel) parts.push(wrappingLabel.textContent);
+      const labelledBy = input.getAttribute('aria-labelledby');
+      if (labelledBy) {
+        for (const refId of labelledBy.split(/\\s+/)) {
+          const ref = document.getElementById(refId);
+          if (ref) parts.push(ref.textContent);
+        }
+      }
+      return norm(parts.filter(Boolean).join(' '));
+    };
+
+    const setReactInputValue = (input, value) => {
+      input.focus();
+      const proto = input.tagName === 'TEXTAREA'
+        ? window.HTMLTextAreaElement?.prototype
+        : window.HTMLInputElement?.prototype;
+      const setter = proto ? Object.getOwnPropertyDescriptor(proto, 'value')?.set : null;
+      if (setter) {
+        setter.call(input, value);
+      } else {
+        input.value = value;
+      }
+      try {
+        input.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertText', data: value }));
+      } catch (_) {
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+      }
+      input.dispatchEvent(new Event('change', { bubbles: true }));
+    };
+
+    const hasExistingConnector = (connectorName, targetURL) => {
+      const targetName = norm(connectorName);
+      const targetNormURL = norm(targetURL);
+      const items = document.querySelectorAll('[role="listitem"], li, tr, [data-testid*="connector"], [class*="connector"], section, div');
+      for (const el of items) {
+        if (el.closest('[role="dialog"], form')) continue;
+        const text = norm(el.textContent);
+        if (!text || text.length > 400) continue;
+        if (targetNormURL && text.includes(targetNormURL)) return true;
+        if (text === targetName) return true;
+      }
+      return false;
+    };
+
+    const findButtonByKeywords = (root, keywords) => {
+      const normalizedKeywords = (keywords || []).map(norm).filter(Boolean);
+      const candidates = Array.from(root.querySelectorAll('button, [role="button"], a[role="button"]')).filter(isVisible);
+      for (const keyword of normalizedKeywords) {
+        for (const el of candidates) {
+          const haystack = norm((el.textContent || '') + ' ' + (el.getAttribute('aria-label') || ''));
+          if (haystack && (haystack === keyword || haystack.includes(keyword))) {
+            return el;
+          }
+        }
+      }
+      return null;
+    };
+
+    const findConnectorInputs = (root, nameKeywords, urlKeywords) => {
+      const inputs = Array.from(root.querySelectorAll('input:not([type="hidden"]):not([type="checkbox"]):not([type="radio"]):not([type="submit"]), textarea'))
+        .filter((el) => isVisible(el) && !el.readOnly);
+      if (inputs.length === 0) return { nameInput: null, urlInput: null };
+
+      const matchByKeywords = (list, keywords) => {
+        const norms = (keywords || []).map(norm).filter(Boolean);
+        for (const input of list) {
+          const meta = labelTextForInput(input);
+          if (norms.some((kw) => meta.includes(kw))) return input;
+        }
+        return null;
+      };
+
+      let urlInput = inputs.find((el) => (el.type || '').toLowerCase() === 'url')
+        || matchByKeywords(inputs, urlKeywords);
+      let nameInput = matchByKeywords(inputs.filter((el) => el !== urlInput), nameKeywords);
+
+      if (!urlInput && inputs.length >= 2) {
+        nameInput = nameInput || inputs[0];
+        urlInput = inputs.find((el) => el !== nameInput) || null;
+      } else if (!urlInput && inputs.length === 1) {
+        urlInput = inputs[0];
+      }
+      return { nameInput, urlInput };
+    };
+
+    const waitUntil = async (fn, timeoutMs) => {
+      const start = Date.now();
+      while (Date.now() - start < timeoutMs) {
+        const result = fn();
+        if (result) return result;
+        await delay(200);
+      }
+      return null;
+    };
+
+    const connectorName = config?.connectorName || 'Point';
+    const maxWait = typeof timeoutMs === 'number' ? timeoutMs : 5000;
+
+    // Wait for SPA settings root to have meaningful interactive controls.
+    await waitUntil(() => document.querySelectorAll('button, [role="button"], input').length > 0, maxWait);
+
+    if (hasExistingConnector(connectorName, mcpURL)) {
+      return { status: 'already_connected' };
+    }
+
+    const activeDialog = () => document.querySelector('[role="dialog"], dialog[open], [aria-modal="true"]');
+    let formContainer = activeDialog() || document;
+    let inputs = findConnectorInputs(formContainer, config?.nameInputKeywords, config?.urlInputKeywords);
+
+    if (!inputs.urlInput) {
+      const addButton = await waitUntil(
+        () => findButtonByKeywords(document, config?.addButtonKeywords),
+        Math.min(maxWait, 3500)
+      );
+      if (!addButton) {
+        return { status: 'fallback', reason: 'add_button_not_found' };
+      }
+      addButton.click();
+      const found = await waitUntil(() => {
+        const container = activeDialog() || document;
+        const pair = findConnectorInputs(container, config?.nameInputKeywords, config?.urlInputKeywords);
+        return pair.urlInput ? { container, pair } : null;
+      }, Math.min(maxWait, 3500));
+      if (!found) {
+        return { status: 'fallback', reason: 'connector_form_not_found' };
+      }
+      formContainer = found.container;
+      inputs = found.pair;
+    }
+
+    if (inputs.nameInput) {
+      setReactInputValue(inputs.nameInput, connectorName);
+    }
+    if (!inputs.urlInput) {
+      return { status: 'fallback', reason: 'url_input_not_found' };
+    }
+    setReactInputValue(inputs.urlInput, mcpURL);
+    await delay(150);
+
+    // If a trust/consent checkbox is present and unchecked, pause right there so the user explicitly consents.
+    const checkboxes = Array.from(formContainer.querySelectorAll('input[type="checkbox"], [role="checkbox"]')).filter(isVisible);
+    const hasUncheckedConsent = checkboxes.some((box) => {
+      const checked = box.checked === true || box.getAttribute('aria-checked') === 'true';
+      return !checked;
+    });
+    if (hasUncheckedConsent) {
+      try { checkboxes[0].scrollIntoView({ block: 'center', behavior: 'smooth' }); } catch (_) {}
+      return { status: 'awaiting_confirmation' };
+    }
+
+    const submitButton = findButtonByKeywords(formContainer, config?.submitButtonKeywords)
+      || formContainer.querySelector('button[type="submit"]');
+    if (!submitButton || !isVisible(submitButton)) {
+      return { status: 'awaiting_confirmation' };
+    }
+
+    submitButton.click();
+    return { status: 'connected' };
+    """
+}

@@ -1,0 +1,165 @@
+import BrowserCore
+@testable import BrowserEngine
+import Foundation
+import Testing
+import WebKit
+
+@Suite("Point MCP auto-connect and readable content extraction")
+@MainActor
+struct PointMCPAutoConnectTests {
+    @Test("Auto-connect opens custom connector form, fills Name & URL, and submits")
+    func autoConnectClaudeFlow() async throws {
+        let session = WebEngineSession(tabID: TabID(), websiteDataStore: .nonPersistent(), isSideApp: true)
+        defer { session.invalidate() }
+        session.webView.frame = CGRect(x: 0, y: 0, width: 640, height: 720)
+
+        let html = """
+        <!doctype html>
+        <html><body>
+          <h1>Connectors</h1>
+          <button id="open-btn" type="button">Add custom connector</button>
+          <div id="modal" role="dialog" style="display:none;">
+            <label for="c-name">Connector name</label>
+            <input id="c-name" type="text" placeholder="Name" style="width:240px;height:30px;">
+            <label for="c-url">Remote MCP server URL</label>
+            <input id="c-url" type="url" placeholder="https://..." style="width:240px;height:30px;">
+            <button id="submit-btn" type="button">Add</button>
+          </div>
+          <script>
+            window.__submitted = null;
+            document.getElementById('open-btn').addEventListener('click', () => {
+              document.getElementById('modal').style.display = 'block';
+            });
+            document.getElementById('submit-btn').addEventListener('click', () => {
+              window.__submitted = {
+                name: document.getElementById('c-name').value,
+                url: document.getElementById('c-url').value
+              };
+            });
+          </script>
+        </body></html>
+        """
+        try await loadHTML(html, baseURL: URL(string: "https://claude.ai/settings/connectors")!, in: session.webView)
+
+        let mcpURL = URL(string: "https://relay.point.dev/m/" + String(repeating: "a", count: 43))!
+        let status = await session.runMCPAutoConnect(provider: .claude, mcpURL: mcpURL, timeoutMilliseconds: 2_000)
+        #expect(status == .connected)
+
+        let submittedName = try await session.webView.evaluateJavaScript("window.__submitted?.name") as? String
+        let submittedURL = try await session.webView.evaluateJavaScript("window.__submitted?.url") as? String
+        #expect(submittedName == "Point")
+        #expect(submittedURL == mcpURL.absoluteString)
+    }
+
+    @Test("Detects existing Point connector, pauses for consent checkboxes, and falls back gracefully")
+    func duplicateConsentAndFallback() async throws {
+        let session = WebEngineSession(tabID: TabID(), websiteDataStore: .nonPersistent(), isSideApp: true)
+        defer { session.invalidate() }
+        session.webView.frame = CGRect(x: 0, y: 0, width: 640, height: 720)
+        let mcpURL = URL(string: "https://relay.point.dev/m/" + String(repeating: "b", count: 43))!
+
+        // 1. Existing Point connector -> alreadyConnected
+        let existingHTML = """
+        <!doctype html>
+        <html><body><ul><li>Point</li></ul><button>Add custom connector</button></body></html>
+        """
+        try await loadHTML(existingHTML, baseURL: URL(string: "https://claude.ai/settings/connectors")!, in: session.webView)
+        let dupStatus = await session.runMCPAutoConnect(provider: .claude, mcpURL: mcpURL, timeoutMilliseconds: 1_500)
+        #expect(dupStatus == .alreadyConnected)
+
+        // 2. Unchecked consent checkbox -> fills form & returns awaitingConfirmation
+        let consentHTML = """
+        <!doctype html>
+        <html><body>
+          <div role="dialog">
+            <input id="name" placeholder="App name" style="width:240px;height:30px;">
+            <input id="url" type="url" placeholder="MCP server URL" style="width:240px;height:30px;">
+            <label><input id="trust" type="checkbox" style="width:20px;height:20px;"> I trust this connector</label>
+            <button type="submit">Create</button>
+          </div>
+        </body></html>
+        """
+        try await loadHTML(consentHTML, baseURL: URL(string: "https://chatgpt.com/#settings/Connectors")!, in: session.webView)
+        let consentStatus = await session.runMCPAutoConnect(provider: .chatgpt, mcpURL: mcpURL, timeoutMilliseconds: 1_500)
+        #expect(consentStatus == .awaitingConfirmation)
+        let filledURL = try await session.webView.evaluateJavaScript("document.getElementById('url').value") as? String
+        #expect(filledURL == mcpURL.absoluteString)
+
+        // 3. Unrecognized page -> soft fallbackNeeded
+        let unknownHTML = "<!doctype html><html><body><p>Sign in required</p></body></html>"
+        try await loadHTML(unknownHTML, baseURL: URL(string: "https://www.perplexity.ai/settings/connectors")!, in: session.webView)
+        let fallbackStatus = await session.runMCPAutoConnect(provider: .perplexity, mcpURL: mcpURL, timeoutMilliseconds: 600)
+        if case .fallbackNeeded = fallbackStatus {
+            // expected
+        } else {
+            Issue.record("Expected fallbackNeeded, got \(fallbackStatus)")
+        }
+    }
+
+    @Test("Extracts cleaned readable page content for MCP read_tab_content without nav or footer noise")
+    func extractsReadableContent() async throws {
+        let session = WebEngineSession(tabID: TabID(), websiteDataStore: .nonPersistent())
+        defer { session.invalidate() }
+        session.webView.frame = CGRect(x: 0, y: 0, width: 900, height: 600)
+
+        let html = """
+        <!doctype html>
+        <html>
+          <head>
+            <title>MCP Architecture</title>
+            <meta name="description" content="Zero-telemetry relay design.">
+          </head>
+          <body>
+            <nav>Nav Noise</nav>
+            <article><h1>Point MCP</h1><p>Direct browser tools over WebSocket.</p></article>
+            <footer>Footer Noise</footer>
+          </body>
+        </html>
+        """
+        try await loadHTML(html, baseURL: URL(string: "https://example.com/mcp")!, in: session.webView)
+        let context = await session.extractReadablePageContent(maxLength: 4_000)
+        #expect(context?.title == "MCP Architecture")
+        #expect(context?.metaDescription == "Zero-telemetry relay design.")
+        #expect(context?.mainText?.contains("Direct browser tools over WebSocket.") == true)
+        #expect(context?.mainText?.contains("Nav Noise") == false)
+        #expect(context?.mainText?.contains("Footer Noise") == false)
+    }
+
+    private func loadHTML(_ html: String, baseURL: URL, in webView: WKWebView) async throws {
+        let watcher = MCPTestNavigationWatcher()
+        let previousDelegate = webView.navigationDelegate
+        webView.navigationDelegate = watcher
+        defer { webView.navigationDelegate = previousDelegate }
+        webView.loadHTMLString(html, baseURL: baseURL)
+        try await watcher.waitUntilFinished()
+    }
+}
+
+@MainActor
+private final class MCPTestNavigationWatcher: NSObject, WKNavigationDelegate {
+    private var continuation: CheckedContinuation<Void, any Error>?
+    private var finished = false
+
+    func waitUntilFinished() async throws {
+        if finished { return }
+        try await withCheckedThrowingContinuation { continuation in
+            self.continuation = continuation
+        }
+    }
+
+    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        finished = true
+        continuation?.resume()
+        continuation = nil
+    }
+
+    func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: any Error) {
+        continuation?.resume(throwing: error)
+        continuation = nil
+    }
+
+    func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: any Error) {
+        continuation?.resume(throwing: error)
+        continuation = nil
+    }
+}

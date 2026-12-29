@@ -353,6 +353,17 @@ public struct SideAppItem: Codable, Equatable, Identifiable, Sendable {
         return first.uppercased() + primaryLabel.dropFirst()
     }
 
+    public static func makeDefaultItem() -> SideAppItem {
+        let preset = SideAppPreset.defaultApps[0]
+        return SideAppItem(
+            id: SideAppID(),
+            title: preset.title,
+            url: preset.url,
+            symbolName: preset.symbolName,
+            position: 1024
+        )
+    }
+
     public static func makeDefaultItems() -> [SideAppItem] {
         SideAppPreset.defaultApps.enumerated().map { index, preset in
             SideAppItem(

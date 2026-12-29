@@ -237,6 +237,7 @@ private extension TopTabBarView {
 
                 BrowserExtensionsMenu(model: model)
                 DownloadsToolbarButton(model: model, buttonWidth: 28, buttonHeight: 28)
+                SideAppToolbarButton(model: model, buttonWidth: 28, buttonHeight: 28)
             }
         }
         .padding(.horizontal, 10)
@@ -292,6 +293,7 @@ private extension TopTabBarView {
                 AllTabsPopoverButton(model: model)
                 BrowserExtensionsMenu(model: model)
                 DownloadsToolbarButton(model: model, buttonWidth: 26, buttonHeight: 28)
+                SideAppToolbarButton(model: model, buttonWidth: 26, buttonHeight: 28)
             }
         }
         .padding(.trailing, 8)

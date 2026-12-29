@@ -197,19 +197,15 @@ public struct BrowserCommands: Commands {
             }
 
             Button(BrowserLocalization.string("side_apps_toggle")) {
-                model?.toggleLastSideApp()
+                model?.toggleSideApp()
             }
-            .keyboardShortcut("s", modifiers: [.command, .option])
-            .disabled(model?.sideApps.isEmpty != false)
+            .keyboardShortcut("a", modifiers: [.command, .option])
+            .disabled(model == nil)
 
-            Button(BrowserLocalization.string("side_apps_send_page_menu")) {
-                guard let model else { return }
-                Task { @MainActor in
-                    await model.sendCurrentPageContextToActiveSideApp()
-                }
+            Button(BrowserLocalization.string("side_app_settings_menu")) {
+                model?.presentSettings(.sideApp)
             }
-            .keyboardShortcut("e", modifiers: [.command, .option])
-            .disabled(model?.canSendCurrentPageToSideApp != true)
+            .disabled(model == nil)
 
             Divider()
 

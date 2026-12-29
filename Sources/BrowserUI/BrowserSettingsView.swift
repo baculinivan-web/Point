@@ -6,6 +6,7 @@ import SwiftUI
 public enum BrowserSettingsSection: String, CaseIterable, Identifiable {
     case general
     case appearance
+    case sideApp
     case performance
     case extensions
 
@@ -19,6 +20,7 @@ public enum BrowserSettingsSection: String, CaseIterable, Identifiable {
         switch self {
         case .general: "gearshape"
         case .appearance: "paintpalette"
+        case .sideApp: "sidebar.right"
         case .performance: "memorychip"
         case .extensions: "puzzlepiece.extension"
         }
@@ -154,6 +156,8 @@ public struct BrowserSettingsView: View {
             generalSettings
         case .appearance:
             appearanceSettings
+        case .sideApp:
+            SideAppSettingsView(model: model)
         case .performance:
             performanceSettings
         case .extensions:
@@ -177,20 +181,6 @@ public struct BrowserSettingsView: View {
                         .font(.caption)
                         .foregroundStyle(.red)
                 }
-            }
-
-            Section(BrowserLocalization.string("side_apps_section")) {
-                Toggle(
-                    BrowserLocalization.string("side_apps_context_button_enabled"),
-                    isOn: Binding(
-                        get: { model.isSideAppPageContextButtonEnabled },
-                        set: { model.setSideAppPageContextButtonEnabled($0) }
-                    )
-                )
-                Text(BrowserLocalization.string("side_apps_context_button_detail"))
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
             }
             Section(BrowserLocalization.string("default_browser")) {
                 Text(BrowserLocalization.string("default_browser_detail"))

@@ -165,6 +165,32 @@ struct BrowserNavigationButtons: View {
     }
 }
 
+/// Toggle button for the configured Side App, shared across vertical sidebar and horizontal top bars.
+struct SideAppToolbarButton: View {
+    let model: BrowserWindowModel
+    var buttonWidth: CGFloat = 28
+    var buttonHeight: CGFloat = 28
+
+    var body: some View {
+        Button {
+            model.toggleSideApp()
+        } label: {
+            Image(systemName: "sidebar.right")
+                .font(.system(size: 13, weight: .medium))
+                .foregroundStyle(model.isSideAppPanelOpen ? Color.accentColor : Color.primary)
+                .frame(width: buttonWidth, height: buttonHeight)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(SidebarControlStyle())
+        .help(BrowserLocalization.string(
+            "side_app_toggle_named_shortcut",
+            model.sideApp.displayTitle
+        ))
+        .accessibilityLabel(BrowserLocalization.string("side_apps_toggle"))
+        .accessibilityAddTraits(model.isSideAppPanelOpen ? .isSelected : [])
+    }
+}
+
 /// Downloads icon button with its attached popover.
 struct DownloadsToolbarButton: View {
     let model: BrowserWindowModel

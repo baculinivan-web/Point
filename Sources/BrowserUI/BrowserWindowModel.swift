@@ -367,11 +367,8 @@ public final class BrowserWindowModel: WebEngineEventSink {
     public let downloadManager: DownloadManager
     public let passkeyAccessManager: PasskeyAccessManager
     public let faviconRepository: FaviconRepository
-    public internal(set) var sideApps: [BrowserSideApp] = []
-    public internal(set) var activeSideAppID: SideAppID?
-    public internal(set) var lastOpenedSideAppID: SideAppID?
-    public internal(set) var isSideAppPageContextButtonEnabled: Bool
-    public internal(set) var isSendingSideAppContext = false
+    public internal(set) var sideApp: BrowserSideApp
+    public internal(set) var isSideAppPanelOpen = false
     public var openExtensionWindowRequest: (@MainActor (UUID) -> Void)?
     public var openWindowRequest: (@MainActor (_ isPrivate: Bool) -> Void)?
 
@@ -451,7 +448,6 @@ public final class BrowserWindowModel: WebEngineEventSink {
         self.isPrivate = isPrivate
         self.websiteDataStore = websiteDataStore
             ?? (isPrivate ? .nonPersistent() : .default())
-        self.isSideAppPageContextButtonEnabled = SideAppSettings.isPageContextButtonEnabled()
         self.showsMemoryUsage = UserDefaults.standard.bool(
             forKey: "ShowsBrowserMemoryUsage"
         )
@@ -464,7 +460,7 @@ public final class BrowserWindowModel: WebEngineEventSink {
         self.passkeyAccessManager = passkeyAccessManager ?? .shared
         self.faviconRepository = faviconRepository
             ?? FaviconRepository(persistsToDisk: !isPrivate)
-        self.sideApps = SideAppItem.makeDefaultItems().map(BrowserSideApp.init(item:))
+        self.sideApp = BrowserSideApp(item: SideAppItem.makeDefaultItem())
         spaces[0].name = BrowserLocalization.string("space_default_name", 1)
         Self.removeLegacyTabSnapshotCache()
     }
@@ -2374,8 +2370,13 @@ public final class BrowserWindowModel: WebEngineEventSink {
     func setHostWindow(_ window: NSWindow?) {
         hostWindow = window
         guard !isPrivate else { return }
-        if window != nil { extensionManager.register(self) }
-        else { extensionManager.unregister(self) }
+        if window != nil {
+            extensionManager.register(self)
+            PointMCPService.shared.registerWindow(self)
+        } else {
+            extensionManager.unregister(self)
+            PointMCPService.shared.unregisterWindow(self)
+        }
     }
 
     private func focusHostWindowForPictureInPictureReturn() {
@@ -2750,19 +2751,6 @@ public final class BrowserWindowModel: WebEngineEventSink {
         }
     }
 
-    public func webEngine(
-        _ session: WebEngineSession,
-        didRequestSideAppContext context: SideAppPageContext
-    ) {
-        guard tab(for: session)?.engine === session else { return }
-        Task { @MainActor [weak self] in
-            await self?.sendCurrentPageContextToActiveSideApp(
-                preextractedContext: context,
-                sourceSession: session
-            )
-        }
-    }
-
     private func presentNextMediaPermissionIfPossible() {
         guard mediaPermissionPrompt == nil else { return }
         mediaPermissionPrompt = pendingMediaPermissionRequests.first {
@@ -2974,10 +2962,7 @@ public final class BrowserWindowModel: WebEngineEventSink {
     }
 
     private func activateSelectedTabIfNeeded() {
-        defer {
-            if !isPrivate { extensionManager.sync(self) }
-            syncSideAppContextButton()
-        }
+        defer { if !isPrivate { extensionManager.sync(self) } }
         guard let tab = activeTab else { return }
         if tab.isSettings { recordTabActivation(tab.id); return }
         recordTabActivation(tab.id)
@@ -3101,7 +3086,10 @@ public final class BrowserWindowModel: WebEngineEventSink {
     }
 
     public func stopLifecycleMonitoring() {
-        if !isPrivate { extensionManager.unregister(self) }
+        if !isPrivate {
+            extensionManager.unregister(self)
+            PointMCPService.shared.unregisterWindow(self)
+        }
         acceptsMediaPermissionRequests = false
         pressureSequence += 1
         sitePermissionManagementTask?.cancel()
@@ -3475,10 +3463,10 @@ public final class BrowserWindowModel: WebEngineEventSink {
         reconcileLifecycle(pressure: pressure, mediaStateIsFresh: true)
         if pressure == .critical {
             pruneOldInteractionStates(keepingMostRecent: 10)
-            evictInactiveSideApps(keepingLimit: 0)
+            evictInactiveSideApp()
             persist()
         } else if pressure == .warning {
-            evictInactiveSideApps(keepingLimit: 1)
+            evictInactiveSideApp()
         }
 
         pressureRecoveryTask?.cancel()

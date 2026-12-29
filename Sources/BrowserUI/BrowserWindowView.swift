@@ -41,6 +41,9 @@ public struct BrowserWindowView: View {
     @AppStorage(SidebarLayout.defaultsKey) private var storedSidebarWidth =
         SidebarLayout.defaultWidth
     @State private var liveSidebarWidth: Double?
+    @AppStorage(SideAppSettings.panelWidthDefaultsKey) private var storedSideAppPanelWidth =
+        SideAppSettings.defaultPanelWidth
+    @State private var liveSideAppPanelWidth: Double?
     @State private var hideTask: Task<Void, Never>?
     @State private var isFullScreen = false
     @State private var hostWindow: NSWindow?
@@ -94,12 +97,45 @@ public struct BrowserWindowView: View {
                 .padding(.bottom, webBottomInset)
                 .ignoresSafeArea()
 
+            if let app = model.activeSideApp {
+                SideAppPanelView(
+                    app: app,
+                    isFramed: model.isGlassWindowFrameActive
+                )
+                .frame(width: sideAppPanelWidth)
+                .overlay(alignment: .leading) {
+                    SideAppResizeHandle(width: sideAppPanelWidth) { proposedWidth in
+                        var transaction = Transaction()
+                        transaction.disablesAnimations = true
+                        withTransaction(transaction) {
+                            liveSideAppPanelWidth = SideAppSettings.clampPanelWidth(
+                                Double(proposedWidth)
+                            )
+                        }
+                    } onCommit: { proposedWidth in
+                        let resolvedWidth = SideAppSettings.clampPanelWidth(
+                            Double(proposedWidth)
+                        )
+                        storedSideAppPanelWidth = resolvedWidth
+                        liveSideAppPanelWidth = nil
+                    }
+                    .offset(x: -(SideAppSettings.resizeHandleWidth / 2 + sideAppGap / 2))
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .trailing)
+                .padding(.top, webTopInset)
+                .padding(.trailing, glassFrameInset)
+                .padding(.bottom, webBottomInset)
+                .ignoresSafeArea()
+                .transition(.move(edge: .trailing).combined(with: .opacity))
+                .zIndex(6)
+            }
+
             if let panel = model.extensionSidePanel, !model.isPrivate {
                 BrowserExtensionSidePanelView(model: model, panel: panel)
                     .frame(width: extensionSidePanelWidth)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .trailing)
                     .padding(.top, webTopInset)
-                    .padding(.trailing, glassFrameInset)
+                    .padding(.trailing, sideAppPanelWidth + sideAppGap + glassFrameInset)
                     .padding(.bottom, glassFrameInset)
                     .ignoresSafeArea()
                     .zIndex(6)
@@ -257,7 +293,7 @@ public struct BrowserWindowView: View {
                 FindOverlay(model: model)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
                     .padding(.top, pinnedTopInset + 14)
-                    .padding(.trailing, 14)
+                    .padding(.trailing, webTrailingInset + 14)
                     .zIndex(15)
             }
 
@@ -394,6 +430,10 @@ public struct BrowserWindowView: View {
             reduceMotion ? nil : .timingCurve(0.22, 1.0, 0.36, 1.0, duration: 0.28),
             value: model.isGlassWindowFrameActive
         )
+        .animation(
+            reduceMotion ? nil : .timingCurve(0.22, 1.0, 0.36, 1.0, duration: 0.24),
+            value: model.isSideAppPanelOpen
+        )
         .onChange(of: model.sidebarMode) { _, mode in
             if mode == .pinned {
                 hideTask?.cancel()
@@ -501,8 +541,21 @@ public struct BrowserWindowView: View {
         pinnedTopInset > 0 ? pinnedTopInset : glassFrameInset
     }
 
+    private var sideAppPanelWidth: CGFloat {
+        guard model.isSideAppPanelOpen else { return 0 }
+        return CGFloat(SideAppSettings.clampPanelWidth(
+            liveSideAppPanelWidth ?? storedSideAppPanelWidth
+        ))
+    }
+
+    private var sideAppGap: CGFloat {
+        model.isSideAppPanelOpen && model.isGlassWindowFrameActive
+            ? GlassWindowFrameLayout.inset
+            : 0
+    }
+
     private var webTrailingInset: CGFloat {
-        extensionSidePanelWidth + glassFrameInset
+        sideAppPanelWidth + sideAppGap + extensionSidePanelWidth + glassFrameInset
     }
 
     private var webBottomInset: CGFloat {

@@ -73,6 +73,7 @@ private final class BrowserRuntime {
         persistenceController = controller
         browsingHistoryRepository = controller?.browsingHistoryRepository()
             ?? FileBrowsingHistoryRepository()
+        PointMCPService.shared.startIfEnabled()
     }
 
     func makeWindowModel(isPrivate: Bool) -> BrowserWindowModel {
@@ -700,6 +701,7 @@ private final class BrowserApplicationDelegate: NSObject, NSApplicationDelegate 
 
         isTerminationReplyPending = true
         Task { @MainActor [weak self] in
+            PointMCPService.shared.stop()
             await runtime.flushSessions()
             await runtime.downloadManager.flushHistory()
             self?.isTerminationReplyPending = false
