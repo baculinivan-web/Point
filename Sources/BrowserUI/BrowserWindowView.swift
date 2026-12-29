@@ -70,7 +70,7 @@ public struct BrowserWindowView: View {
 
     public var body: some View {
         ZStack(alignment: .topLeading) {
-            if model.isGlassWindowFrameActive {
+            if model.showsGlassWindowFrame {
                 Color.clear
                     .browserTintedGlass(
                         tint: model.isPrivate
@@ -82,7 +82,9 @@ public struct BrowserWindowView: View {
                             FullScreenPanelBackdropView()
                         }
                     }
+                    .opacity(model.isGlassWindowFrameActive ? 1 : 0)
                     .ignoresSafeArea()
+                    .allowsHitTesting(false)
             }
 
             webPageSurface
@@ -1079,7 +1081,7 @@ private struct WebSurface: View {
                 }
             }
         }
-        .background(isFramed ? Color.clear : Color(nsColor: .textBackgroundColor))
+        .background(Color(nsColor: .textBackgroundColor).opacity(isFramed ? 0 : 1))
     }
 
     @ViewBuilder
@@ -1121,24 +1123,24 @@ private struct WebSurface: View {
 }
 
 private extension View {
-    @ViewBuilder
     func webPaneFrameStyle(isFramed: Bool, isFocused: Bool = false) -> some View {
-        if isFramed {
-            let cornerRadius = GlassWindowFrameLayout.pageCornerRadius
-            self
-                .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
-                .overlay {
-                    RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                        .strokeBorder(
-                            isFocused ? Color.primary.opacity(0.16) : Color.primary.opacity(0.08),
-                            lineWidth: isFocused ? 0.75 : 0.5
-                        )
-                        .allowsHitTesting(false)
-                }
-                .shadow(color: .black.opacity(0.14), radius: 8, y: 2)
-        } else {
-            self
-        }
+        let cornerRadius: CGFloat = isFramed ? GlassWindowFrameLayout.pageCornerRadius : 0
+        return self
+            .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
+            .overlay {
+                RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                    .strokeBorder(
+                        isFocused ? Color.primary.opacity(0.16) : Color.primary.opacity(0.08),
+                        lineWidth: isFocused ? 0.75 : 0.5
+                    )
+                    .opacity(isFramed ? 1 : 0)
+                    .allowsHitTesting(false)
+            }
+            .shadow(
+                color: .black.opacity(isFramed ? 0.14 : 0),
+                radius: isFramed ? 8 : 0,
+                y: isFramed ? 2 : 0
+            )
     }
 }
 
