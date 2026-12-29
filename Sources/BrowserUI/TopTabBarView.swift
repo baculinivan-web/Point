@@ -3,12 +3,11 @@ import BrowserCore
 import SwiftUI
 
 enum TopTabBarLayout {
-    static let standardTabRowHeight: CGFloat = 38
+    static let standardTabRowHeight: CGFloat = 40
     static let standardToolbarRowHeight: CGFloat = 38
     static let standardTotalHeight: CGFloat = standardTabRowHeight + standardToolbarRowHeight
-    static let minimalTotalHeight: CGFloat = 44
+    static let minimalTotalHeight: CGFloat = 46
     static let floatingInset: CGFloat = 8
-    static let trafficLightsLeadingInset: CGFloat = 78
 
     static func height(for style: HorizontalTabBarStyle) -> CGFloat {
         switch style {
@@ -33,18 +32,35 @@ struct TopTabBarView: View {
     let onCancelUpdateDownload: () -> Void
     let onShowUpdateDetails: () -> Void
 
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.controlActiveState) private var controlActiveState
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @State private var reorderState = HorizontalTabReorderState()
+    @State private var hoverState = HorizontalTabHoverState()
+    @State private var barWidth: CGFloat = 1000
 
     private var style: HorizontalTabBarStyle {
         model.horizontalTabBarStyle
+    }
+
+    private var surface: HorizontalTabSurfaceStyle {
+        HorizontalTabSurfaceStyle(
+            colorScheme: colorScheme,
+            controlActiveState: controlActiveState,
+            isPrivate: model.isPrivate
+        )
     }
 
     var body: some View {
         Group {
             if model.topBarMode == .pinned {
                 barBase
+                    .background {
+                        if !reduceTransparency {
+                            surface.chromeFrostFill
+                        }
+                    }
                     .browserTintedGlass(tint: glassTint)
                     .background {
                         if isFullScreen, !reduceTransparency {
@@ -53,24 +69,49 @@ struct TopTabBarView: View {
                     }
                     .overlay(alignment: .bottom) {
                         Rectangle()
-                            .fill(.primary.opacity(0.09))
+                            .fill(.primary.opacity(colorScheme == .dark ? 0.14 : 0.10))
                             .frame(height: 0.5)
                     }
                     .contentShape(Rectangle())
             } else {
                 barBase
+                    .background {
+                        if !reduceTransparency {
+                            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                                .fill(surface.chromeFrostFill)
+                        }
+                    }
                     .browserGlassSurface(cornerRadius: 16)
-                    .shadow(color: .black.opacity(0.16), radius: 22, y: 8)
+                    .overlay {
+                        RoundedRectangle(cornerRadius: 16, style: .continuous)
+                            .strokeBorder(.primary.opacity(colorScheme == .dark ? 0.14 : 0.09), lineWidth: 0.75)
+                    }
+                    .shadow(color: .black.opacity(0.18), radius: 22, y: 8)
                     .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
             }
         }
+        .overlay(alignment: .topLeading) {
+            if !reorderState.isDragging,
+               let hoveredID = hoverState.presentedTabID,
+               let tab = model.tabs.first(where: { $0.id == hoveredID }),
+               !hoverState.anchorFrame.isEmpty {
+                HorizontalTabHoverCard(
+                    tab: tab,
+                    anchorFrame: hoverState.anchorFrame,
+                    containerWidth: barWidth
+                )
+                .transition(.opacity.combined(with: .scale(scale: 0.97, anchor: .top)))
+                .zIndex(90)
+            }
+        }
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.14), value: hoverState.presentedTabID)
         .simultaneousGesture(tabReorderGesture)
     }
 
     private var glassTint: Color {
         model.isPrivate
             ? Color.purple.opacity(0.08)
-            : Color.accentColor.opacity(0.05)
+            : Color.accentColor.opacity(0.035)
     }
 
     private var barBase: some View {
@@ -79,12 +120,15 @@ struct TopTabBarView: View {
             .background {
                 GeometryReader { proxy in
                     Color.clear
+                        .onAppear { barWidth = proxy.size.width }
+                        .onChange(of: proxy.size.width) { _, newWidth in barWidth = newWidth }
                         .preference(
                             key: HorizontalTabBarWindowFramePreferenceKey.self,
                             value: proxy.frame(in: .global)
                         )
                         .overlay {
                             HorizontalTabMiddleClickMonitor { pointInView in
+                                hoverState.cancelImmediately()
                                 if let tabID = reorderState.tabID(at: pointInView) {
                                     model.closeTab(tabID)
                                 }
@@ -95,6 +139,10 @@ struct TopTabBarView: View {
             }
             .onPreferenceChange(HorizontalTabItemLayoutPreferenceKey.self) { layouts in
                 reorderState.updateLayouts(layouts)
+                if let hoveredID = hoverState.presentedTabID ?? hoverState.hoveredTabID,
+                   let frame = layouts[.tab(hoveredID)]?.frame {
+                    hoverState.updateFrame(for: hoveredID, frame: frame)
+                }
             }
             .onPreferenceChange(HorizontalTabBarWindowFramePreferenceKey.self) { frame in
                 reorderState.updateWindowFrame(frame)
@@ -111,6 +159,7 @@ struct TopTabBarView: View {
             VStack(spacing: 0) {
                 standardTabStripRow
                     .frame(height: TopTabBarLayout.standardTabRowHeight)
+                    .background(surface.tabStripRailTint)
                 standardNavigationToolbarRow
                     .frame(height: TopTabBarLayout.standardToolbarRowHeight)
             }
@@ -121,7 +170,11 @@ struct TopTabBarView: View {
     }
 
     private var leadingTrafficLightSpace: CGFloat {
-        isFullScreen ? 8 : TopTabBarLayout.trafficLightsLeadingInset
+        WindowTrafficLightLayout.horizontalLeadingInset(
+            style: style,
+            isFloating: model.topBarMode == .autoHide,
+            isFullScreen: isFullScreen
+        )
     }
 
     private var tabReorderGesture: some Gesture {
@@ -130,6 +183,7 @@ struct TopTabBarView: View {
             coordinateSpace: .named(HorizontalTabCoordinateSpace.name)
         )
         .onChanged { value in
+            hoverState.cancelImmediately()
             reorderState.dragFromTopBar(
                 startLocation: value.startLocation,
                 location: value.location,
@@ -157,11 +211,12 @@ private extension TopTabBarView {
             HorizontalTabStrip(
                 model: model,
                 reorderState: reorderState,
+                hoverState: hoverState,
                 isMinimal: false
             )
 
             WindowDragHandle()
-                .frame(minWidth: 16, maxWidth: 44)
+                .frame(minWidth: 12, maxWidth: 36)
                 .layoutPriority(-1)
 
             AllTabsPopoverButton(model: model)
@@ -266,11 +321,12 @@ private extension TopTabBarView {
             HorizontalTabStrip(
                 model: model,
                 reorderState: reorderState,
+                hoverState: hoverState,
                 isMinimal: true
             )
 
             WindowDragHandle()
-                .frame(minWidth: 10, maxWidth: 28)
+                .frame(minWidth: 8, maxWidth: 24)
                 .layoutPriority(-1)
 
             HStack(spacing: 2) {
@@ -303,9 +359,35 @@ private extension TopTabBarView {
 private struct HorizontalTabStrip: View {
     let model: BrowserWindowModel
     let reorderState: HorizontalTabReorderState
+    let hoverState: HorizontalTabHoverState
     let isMinimal: Bool
 
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.controlActiveState) private var controlActiveState
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var scrollOffset: CGFloat = 0
+    @State private var contentWidth: CGFloat = 0
+    @State private var viewportWidth: CGFloat = 0
+
+    private var surface: HorizontalTabSurfaceStyle {
+        HorizontalTabSurfaceStyle(
+            colorScheme: colorScheme,
+            controlActiveState: controlActiveState,
+            isPrivate: model.isPrivate
+        )
+    }
+
+    private var isOverflowing: Bool {
+        contentWidth > viewportWidth + 2
+    }
+
+    private var showsLeadingFade: Bool {
+        isOverflowing && scrollOffset > 3
+    }
+
+    private var showsTrailingFade: Bool {
+        isOverflowing && (contentWidth - viewportWidth - scrollOffset) > 3
+    }
 
     var body: some View {
         let pinned = model.pinnedTabs
@@ -319,6 +401,7 @@ private struct HorizontalTabStrip: View {
                             model: model,
                             tab: tab,
                             reorderState: reorderState,
+                            hoverState: hoverState,
                             isMinimal: isMinimal
                         )
                     }
@@ -327,7 +410,7 @@ private struct HorizontalTabStrip: View {
 
                 if !rootItems.isEmpty {
                     Capsule()
-                        .fill(.primary.opacity(0.14))
+                        .fill(surface.dividerColor)
                         .frame(width: 1, height: 16)
                         .padding(.horizontal, 2)
                 }
@@ -335,20 +418,28 @@ private struct HorizontalTabStrip: View {
 
             GeometryReader { stripGeo in
                 let tabWidth = computedTabWidth(
-                    availableWidth: stripGeo.size.width,
+                    availableWidth: max(0, stripGeo.size.width - 34),
                     itemCount: visibleTabSlots(in: rootItems)
                 )
 
                 ScrollViewReader { scrollProxy in
                     ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(spacing: 4) {
-                            ForEach(rootItems) { item in
+                        HStack(spacing: 2) {
+                            ForEach(Array(rootItems.enumerated()), id: \.element.id) { index, item in
+                                if index > 0 {
+                                    tabDivider(
+                                        between: rootItems[index - 1],
+                                        and: item
+                                    )
+                                }
+
                                 switch item {
                                 case let .tab(tab):
                                     HorizontalRegularTabItem(
                                         model: model,
                                         tab: tab,
                                         reorderState: reorderState,
+                                        hoverState: hoverState,
                                         isMinimal: isMinimal,
                                         width: tabWidth
                                     )
@@ -359,6 +450,7 @@ private struct HorizontalTabStrip: View {
                                             model: model,
                                             folder: folder,
                                             reorderState: reorderState,
+                                            hoverState: hoverState,
                                             isMinimal: isMinimal
                                         )
                                         .id(folder.id)
@@ -367,6 +459,7 @@ private struct HorizontalTabStrip: View {
                                             model: model,
                                             folder: folder,
                                             reorderState: reorderState,
+                                            hoverState: hoverState,
                                             isMinimal: isMinimal,
                                             tabWidth: tabWidth
                                         )
@@ -374,12 +467,31 @@ private struct HorizontalTabStrip: View {
                                     }
                                 }
                             }
+
+                            if !isOverflowing {
+                                newTabButton
+                                    .padding(.leading, 2)
+                            }
                         }
                         .padding(.horizontal, 2)
                         .frame(minHeight: stripGeo.size.height)
                     }
+                    .onScrollGeometryChange(for: ScrollMetrics.self) { geo in
+                        ScrollMetrics(
+                            offsetX: geo.contentOffset.x,
+                            contentWidth: geo.contentSize.width,
+                            containerWidth: geo.containerSize.width
+                        )
+                    } action: { _, metrics in
+                        scrollOffset = metrics.offsetX
+                        contentWidth = metrics.contentWidth
+                        viewportWidth = metrics.containerWidth
+                    }
                     .mask {
-                        HorizontalStripFadeMask()
+                        HorizontalStripFadeMask(
+                            fadeLeading: showsLeadingFade,
+                            fadeTrailing: showsTrailingFade
+                        )
                     }
                     .onChange(of: model.selectedTabID) { _, selectedID in
                         guard let selectedID else { return }
@@ -391,23 +503,68 @@ private struct HorizontalTabStrip: View {
             }
             .frame(maxWidth: .infinity)
             .background {
-                HorizontalScrollWheelBridge()
-                    .allowsHitTesting(false)
+                ZStack {
+                    HorizontalScrollWheelBridge()
+                        .allowsHitTesting(false)
+                    Color.clear
+                        .contentShape(Rectangle())
+                        .onTapGesture(count: 2) {
+                            model.newTab()
+                        }
+                }
             }
 
-            Button {
-                model.newTab()
-            } label: {
-                Image(systemName: "plus")
-                    .font(.system(size: 12, weight: .semibold))
-                    .frame(width: 28, height: 28)
-                    .contentShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
+            if isOverflowing {
+                newTabButton
             }
-            .buttonStyle(SidebarControlStyle())
-            .help(BrowserLocalization.string("new_tab"))
-            .accessibilityLabel(BrowserLocalization.string("new_tab"))
         }
-        .animation(reduceMotion ? nil : .easeOut(duration: 0.16), value: model.tabs.map(\.id))
+        .animation(reduceMotion ? nil : .snappy(duration: 0.18), value: model.tabs.map(\.id))
+    }
+
+    private var newTabButton: some View {
+        Button {
+            hoverState.cancelImmediately()
+            model.newTab()
+        } label: {
+            Image(systemName: "plus")
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(.secondary)
+                .frame(width: 28, height: 28)
+                .contentShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+        }
+        .buttonStyle(SidebarControlStyle())
+        .help(BrowserLocalization.string("new_tab"))
+        .accessibilityLabel(BrowserLocalization.string("new_tab"))
+    }
+
+    private func tabDivider(between lhs: SidebarTreeItem, and rhs: SidebarTreeItem) -> some View {
+        let visible = showsDivider(between: lhs, and: rhs)
+        return Capsule()
+            .fill(surface.dividerColor)
+            .frame(width: 1, height: 14)
+            .opacity(visible ? 1 : 0)
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: visible)
+    }
+
+    private func showsDivider(between lhs: SidebarTreeItem, and rhs: SidebarTreeItem) -> Bool {
+        guard case .tab = lhs, case .tab = rhs else {
+            return false
+        }
+        return !isHighlightedOrGrouped(lhs) && !isHighlightedOrGrouped(rhs)
+    }
+
+    private func isHighlightedOrGrouped(_ item: SidebarTreeItem) -> Bool {
+        switch item {
+        case let .tab(tab):
+            return tab.id == model.selectedTabID
+                || tab.id == hoverState.hoveredTabID
+                || model.selectedTabIDs.contains(tab.id)
+                || reorderState.draggedTabIDs.contains(tab.id)
+        case let .folder(folder):
+            return folder.isExpanded
+                || model.activeSplitFolderID == folder.id
+                || reorderState.anchorFolder?.id == folder.id
+        }
     }
 
     private func visibleTabSlots(in items: [SidebarTreeItem]) -> Int {
@@ -430,30 +587,43 @@ private struct HorizontalTabStrip: View {
     }
 
     private func computedTabWidth(availableWidth: CGFloat, itemCount: Int) -> CGFloat {
-        let minWidth: CGFloat = isMinimal ? 104 : 120
-        let maxWidth: CGFloat = isMinimal ? 186 : 216
-        let spacing = CGFloat(max(0, itemCount - 1)) * 4 + 4
+        let minWidth: CGFloat = isMinimal ? 96 : 108
+        let maxWidth: CGFloat = isMinimal ? 190 : 220
+        let spacing = CGFloat(max(0, itemCount - 1)) * 5 + 8
         let raw = (availableWidth - spacing) / CGFloat(max(1, itemCount))
         return min(max(raw, minWidth), maxWidth)
+    }
+
+    private struct ScrollMetrics: Equatable {
+        let offsetX: CGFloat
+        let contentWidth: CGFloat
+        let containerWidth: CGFloat
     }
 }
 
 private struct HorizontalStripFadeMask: View {
+    let fadeLeading: Bool
+    let fadeTrailing: Bool
+
     var body: some View {
         HStack(spacing: 0) {
-            LinearGradient(
-                colors: [.clear, .black],
-                startPoint: .leading,
-                endPoint: .trailing
-            )
-            .frame(width: 6)
+            if fadeLeading {
+                LinearGradient(
+                    colors: [.clear, .black],
+                    startPoint: .leading,
+                    endPoint: .trailing
+                )
+                .frame(width: 10)
+            }
             Rectangle().fill(.black)
-            LinearGradient(
-                colors: [.black, .clear],
-                startPoint: .leading,
-                endPoint: .trailing
-            )
-            .frame(width: 10)
+            if fadeTrailing {
+                LinearGradient(
+                    colors: [.black, .clear],
+                    startPoint: .leading,
+                    endPoint: .trailing
+                )
+                .frame(width: 14)
+            }
         }
     }
 }

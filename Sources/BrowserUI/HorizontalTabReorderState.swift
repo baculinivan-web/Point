@@ -76,6 +76,87 @@ struct HorizontalTabItemLayoutReader: View {
     }
 }
 
+/// Manages hover preview card presentation with a crisp initial delay and
+/// instant switching across neighboring tabs once visible.
+@MainActor
+@Observable
+final class HorizontalTabHoverState {
+    private(set) var presentedTabID: TabID?
+    private(set) var anchorFrame: CGRect = .zero
+    private(set) var hoveredTabID: TabID?
+
+    @ObservationIgnored private var pendingTabID: TabID?
+    @ObservationIgnored private var revealTask: Task<Void, Never>?
+    @ObservationIgnored private var dismissTask: Task<Void, Never>?
+
+    func setHovering(
+        _ isHovering: Bool,
+        tabID: TabID,
+        frame: CGRect?,
+        isDragging: Bool
+    ) {
+        if isDragging {
+            cancelImmediately()
+            return
+        }
+
+        if isHovering {
+            dismissTask?.cancel()
+            dismissTask = nil
+            hoveredTabID = tabID
+            pendingTabID = tabID
+            if let frame, !frame.isEmpty {
+                anchorFrame = frame
+            }
+
+            if presentedTabID != nil {
+                revealTask?.cancel()
+                revealTask = nil
+                presentedTabID = tabID
+                return
+            }
+
+            revealTask?.cancel()
+            revealTask = Task { @MainActor [weak self] in
+                try? await Task.sleep(for: .milliseconds(380))
+                guard !Task.isCancelled, let self, self.pendingTabID == tabID else { return }
+                self.presentedTabID = tabID
+            }
+        } else {
+            if hoveredTabID == tabID {
+                hoveredTabID = nil
+            }
+            if pendingTabID == tabID {
+                pendingTabID = nil
+                revealTask?.cancel()
+                revealTask = nil
+            }
+            guard presentedTabID == tabID else { return }
+            dismissTask?.cancel()
+            dismissTask = Task { @MainActor [weak self] in
+                try? await Task.sleep(for: .milliseconds(120))
+                guard !Task.isCancelled, let self, self.pendingTabID == nil else { return }
+                self.presentedTabID = nil
+            }
+        }
+    }
+
+    func updateFrame(for tabID: TabID, frame: CGRect) {
+        guard !frame.isEmpty, presentedTabID == tabID || pendingTabID == tabID else { return }
+        anchorFrame = frame
+    }
+
+    func cancelImmediately() {
+        revealTask?.cancel()
+        revealTask = nil
+        dismissTask?.cancel()
+        dismissTask = nil
+        pendingTabID = nil
+        hoveredTabID = nil
+        presentedTabID = nil
+    }
+}
+
 @MainActor
 @Observable
 final class HorizontalTabReorderState {
@@ -85,6 +166,7 @@ final class HorizontalTabReorderState {
     private(set) var draggedTabIDs: Set<TabID> = []
     private(set) var sourceVisual: HorizontalTabDragVisual = .regular
     private(set) var isDetachingToNewWindow = false
+    private(set) var insertionIndicatorRect: CGRect?
 
     @ObservationIgnored private var layouts: [HorizontalTabLayoutKey: HorizontalTabItemLayout] = [:]
     private var target: HorizontalTabReorderTarget?
@@ -107,6 +189,10 @@ final class HorizontalTabReorderState {
             y = sourceFrame.minY
         }
         return CGRect(x: x, y: y, width: sourceFrame.width, height: sourceFrame.height)
+    }
+
+    func frame(for key: HorizontalTabLayoutKey) -> CGRect? {
+        layouts[key]?.frame
     }
 
     func placement(for key: HorizontalTabLayoutKey) -> SidebarDropPlacement? {
@@ -175,6 +261,7 @@ final class HorizontalTabReorderState {
         if let anchorTab {
             if shouldDetachToNewWindow(at: location, model: model) {
                 isDetachingToNewWindow = true
+                insertionIndicatorRect = nil
                 model.updateSplitDropSide(nil)
                 target = nil
                 lastAppliedTarget = nil
@@ -183,6 +270,7 @@ final class HorizontalTabReorderState {
             isDetachingToNewWindow = false
 
             if let side = splitDropSide(at: location, for: anchorTab, model: model) {
+                insertionIndicatorRect = nil
                 model.updateSplitDropSide(side)
                 target = nil
                 lastAppliedTarget = nil
@@ -215,6 +303,7 @@ final class HorizontalTabReorderState {
         anchorFolder = nil
         draggedTabIDs = []
         isDetachingToNewWindow = false
+        insertionIndicatorRect = nil
         target = nil
         lastAppliedTarget = nil
         sourceFrame = .zero
@@ -270,9 +359,9 @@ final class HorizontalTabReorderState {
             x: location.x + windowFrame.minX,
             y: location.y + windowFrame.minY
         )
-        let outsideAbove = inWindow.y < windowFrame.minY - 36
-        let outsideSides = inWindow.x < windowFrame.minX - 44
-            || inWindow.x > windowFrame.maxX + 44
+        let outsideAbove = inWindow.y < windowFrame.minY - 32
+        let outsideSides = inWindow.x < windowFrame.minX - 40
+            || inWindow.x > windowFrame.maxX + 40
         return outsideAbove || outsideSides
     }
 
@@ -309,14 +398,29 @@ final class HorizontalTabReorderState {
         guard let layout = candidates.min(by: {
             horizontalDistance(from: location.x, to: $0.frame)
                 < horizontalDistance(from: location.x, to: $1.frame)
-        }) else { return }
+        }) else {
+            insertionIndicatorRect = nil
+            return
+        }
 
         let placement = placement(at: location, over: layout)
+        if placement == .inside {
+            insertionIndicatorRect = nil
+        } else {
+            let indicatorX = placement == .before ? layout.frame.minX - 2 : layout.frame.maxX + 1
+            insertionIndicatorRect = CGRect(
+                x: indicatorX,
+                y: layout.frame.minY + 4,
+                width: 2.5,
+                height: max(14, layout.frame.height - 8)
+            )
+        }
+
         let proposed = HorizontalTabReorderTarget(key: layout.key, placement: placement)
         guard proposed != lastAppliedTarget else { return }
 
         var didMove = false
-        withAnimation(.snappy(duration: 0.14)) {
+        withAnimation(.snappy(duration: 0.16)) {
             if !draggedTabIDs.isEmpty {
                 switch layout.key {
                 case let .tab(id):

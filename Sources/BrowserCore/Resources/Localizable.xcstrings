@@ -6740,6 +6740,54 @@
         "en": { "stringUnit": { "state": "translated", "value": "Copy Address" } },
         "ru": { "stringUnit": { "state": "translated", "value": "Скопировать адрес" } }
       }
+    },
+    "copied": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Copied" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Скопировано" } }
+      }
+    },
+    "site_permissions_tooltip": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Site Permissions & Security" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Разрешения и безопасность сайта" } }
+      }
+    },
+    "open_folder_popover": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Show Tabs in Popover" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Показать вкладки списком" } }
+      }
+    },
+    "tab_status_pinned": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Pinned" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Закреплена" } }
+      }
+    },
+    "tab_status_audio_playing": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Playing Audio" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Играет звук" } }
+      }
+    },
+    "tab_status_audio_muted": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Audio Paused" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Звук на паузе" } }
+      }
+    },
+    "tab_status_sleeping": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Sleeping" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Спит · экономит ОЗУ" } }
+      }
+    },
+    "tab_status_crashed": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Reload Needed" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Требуется перезагрузка" } }
+      }
     }
   },
   "version": "1.0"

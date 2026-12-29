@@ -4,71 +4,144 @@ import SwiftUI
 
 struct HorizontalOmniboxBar: View {
     let model: BrowserWindowModel
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.controlActiveState) private var controlActiveState
     @State private var isHovering = false
+    @State private var didCopyURL = false
+
+    private var surface: HorizontalTabSurfaceStyle {
+        HorizontalTabSurfaceStyle(
+            colorScheme: colorScheme,
+            controlActiveState: controlActiveState,
+            isPrivate: model.isPrivate
+        )
+    }
 
     var body: some View {
-        HStack(spacing: 6) {
+        HStack(spacing: 4) {
+            if model.activeTab?.url != nil {
+                Button {
+                    model.presentSitePermissions()
+                } label: {
+                    Image(systemName: leadingIcon)
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(isSecure ? Color.secondary : Color.orange)
+                        .frame(width: 24, height: 22)
+                        .contentShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+                }
+                .buttonStyle(SidebarControlStyle())
+                .padding(.leading, 4)
+                .help(BrowserLocalization.string("site_permissions_tooltip"))
+                .accessibilityLabel(BrowserLocalization.string("site_permissions"))
+            }
+
             Button {
                 model.presentOmnibox(clearText: false)
             } label: {
-                HStack(spacing: 7) {
-                    Image(systemName: leadingIcon)
-                        .font(.system(size: 11.5, weight: .medium))
-                        .foregroundStyle(.secondary)
+                HStack(spacing: 6) {
+                    if model.activeTab?.url == nil {
+                        Image(systemName: "magnifyingglass")
+                            .font(.system(size: 11.5, weight: .medium))
+                            .foregroundStyle(.secondary)
+                    }
 
                     Text(displayAddress)
-                        .font(.system(size: 12.5))
+                        .font(.system(size: 12.5, weight: model.activeTab?.domain == nil ? .regular : .medium))
                         .foregroundStyle(model.activeTab?.domain == nil ? .secondary : .primary)
                         .lineLimit(1)
+
+                    if let pageSubtitle {
+                        Text("— \(pageSubtitle)")
+                            .font(.system(size: 12))
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                    }
 
                     Spacer(minLength: 4)
 
                     if !isHovering || model.activeTab?.url == nil {
                         Text("⌘L")
-                            .font(.system(size: 10.5))
+                            .font(.system(size: 10, weight: .medium))
                             .foregroundStyle(.tertiary)
+                            .padding(.horizontal, 5)
+                            .padding(.vertical, 1.5)
+                            .background(.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 4.5, style: .continuous))
                     }
                 }
-                .padding(.horizontal, 10)
+                .padding(.leading, model.activeTab?.url == nil ? 10 : 2)
+                .padding(.trailing, isHovering && model.activeTab?.url != nil ? 2 : 8)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .accessibilityLabel(BrowserLocalization.string("address_and_search"))
 
-            if isHovering, model.activeTab?.url != nil {
-                Button {
-                    model.copyActivePageURL()
-                } label: {
-                    Image(systemName: "doc.on.doc")
-                        .font(.system(size: 10.5, weight: .medium))
-                        .foregroundStyle(.secondary)
-                        .frame(width: 24, height: 22)
-                        .contentShape(Rectangle())
+            if isHovering, let activeTab = model.activeTab, activeTab.url != nil {
+                HStack(spacing: 1) {
+                    Button {
+                        model.copyActivePageURL()
+                        didCopyURL = true
+                        Task { @MainActor in
+                            try? await Task.sleep(for: .milliseconds(1200))
+                            didCopyURL = false
+                        }
+                    } label: {
+                        Image(systemName: didCopyURL ? "checkmark" : "link")
+                            .font(.system(size: 10.5, weight: .semibold))
+                            .foregroundStyle(didCopyURL ? Color.green : Color.secondary)
+                            .frame(width: 24, height: 22)
+                            .contentShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+                    }
+                    .buttonStyle(SidebarControlStyle())
+                    .help(BrowserLocalization.string(didCopyURL ? "copied" : "copy_address"))
+                    .accessibilityLabel(BrowserLocalization.string("copy_address"))
+
+                    if activeTab.spaceID != .bookmarks {
+                        Button {
+                            model.saveTabAsBookmark(activeTab.id)
+                        } label: {
+                            Image(systemName: "bookmark")
+                                .font(.system(size: 10.5, weight: .medium))
+                                .foregroundStyle(.secondary)
+                                .frame(width: 24, height: 22)
+                                .contentShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+                        }
+                        .buttonStyle(SidebarControlStyle())
+                        .help(BrowserLocalization.string("save_to_bookmarks"))
+                        .accessibilityLabel(BrowserLocalization.string("save_to_bookmarks"))
+                    }
                 }
-                .buttonStyle(SidebarControlStyle())
                 .padding(.trailing, 4)
-                .help(BrowserLocalization.string("copy_address"))
-                .accessibilityLabel(BrowserLocalization.string("copy_address"))
+                .transition(.opacity)
             }
         }
-        .frame(height: 28)
+        .frame(height: 29)
         .background(
-            isHovering ? Color.primary.opacity(0.085) : Color.primary.opacity(0.06),
-            in: RoundedRectangle(cornerRadius: 8.5, style: .continuous)
+            isHovering ? surface.omniboxHoverFill : surface.omniboxFill,
+            in: RoundedRectangle(cornerRadius: 9.5, style: .continuous)
         )
         .overlay {
-            RoundedRectangle(cornerRadius: 8.5, style: .continuous)
-                .strokeBorder(.primary.opacity(isHovering ? 0.14 : 0.08), lineWidth: 0.75)
+            RoundedRectangle(cornerRadius: 9.5, style: .continuous)
+                .strokeBorder(
+                    isHovering ? surface.omniboxBorder.opacity(1.5) : surface.omniboxBorder,
+                    lineWidth: 0.75
+                )
         }
+        .shadow(
+            color: .black.opacity(colorScheme == .dark ? 0.16 : 0.045),
+            radius: 2,
+            y: 0.5
+        )
+        .animation(.easeOut(duration: 0.14), value: isHovering)
         .onHover { isHovering = $0 }
     }
 
+    private var isSecure: Bool {
+        model.activeTab?.url?.scheme == "https"
+    }
+
     private var leadingIcon: String {
-        if model.activeTab?.url?.scheme == "https" {
-            return "lock.fill"
-        }
-        return "magnifyingglass"
+        isSecure ? "lock.fill" : "exclamationmark.shield"
     }
 
     private var displayAddress: String {
@@ -79,6 +152,17 @@ struct HorizontalOmniboxBar: View {
             return BrowserLocalization.string("settings_title")
         }
         return BrowserLocalization.string("search_or_address")
+    }
+
+    private var pageSubtitle: String? {
+        guard let tab = model.activeTab,
+              let domain = tab.domain, !domain.isEmpty
+        else { return nil }
+        let title = tab.displayTitle.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !title.isEmpty, title.caseInsensitiveCompare(domain) != .orderedSame else {
+            return nil
+        }
+        return title
     }
 }
 
@@ -109,6 +193,7 @@ struct TopSpaceSwitcherControl: View {
 
     @State private var editingSpaceID: TabSpaceID?
     @State private var draftName = ""
+    @State private var isHovering = false
 
     private var currentSpace: TabSpace {
         model.selectedSpace ?? model.sortedSpaces[0]
@@ -150,7 +235,7 @@ struct TopSpaceSwitcherControl: View {
                 }
             }
         } label: {
-            HStack(spacing: 5) {
+            HStack(spacing: 4.5) {
                 Image(systemName: currentSpace.symbolName)
                     .font(.system(size: 11.5, weight: .semibold))
                     .symbolRenderingMode(.hierarchical)
@@ -158,18 +243,31 @@ struct TopSpaceSwitcherControl: View {
                     Text(currentSpace.name)
                         .font(.system(size: 11.5, weight: .medium))
                         .lineLimit(1)
-                        .frame(maxWidth: 96, alignment: .leading)
+                        .frame(maxWidth: 88, alignment: .leading)
+                }
+                if model.spaces.count > 1 {
+                    Image(systemName: "chevron.up.chevron.down")
+                        .font(.system(size: 7.5, weight: .semibold))
+                        .foregroundStyle(.tertiary)
                 }
             }
-            .foregroundStyle(.primary.opacity(0.84))
+            .foregroundStyle(.primary.opacity(isHovering ? 0.96 : 0.80))
             .padding(.horizontal, showsLabel && model.spaces.count > 1 ? 8 : 7)
-            .frame(height: 26)
-            .background(.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
-            .contentShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
+            .frame(height: 28)
+            .background(
+                isHovering ? Color.primary.opacity(0.085) : Color.primary.opacity(0.04),
+                in: RoundedRectangle(cornerRadius: 8, style: .continuous)
+            )
+            .overlay {
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .strokeBorder(.primary.opacity(isHovering ? 0.12 : 0.06), lineWidth: 0.75)
+            }
+            .contentShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
         }
         .menuStyle(.borderlessButton)
         .menuIndicator(.hidden)
         .fixedSize()
+        .onHover { isHovering = $0 }
         .background {
             GeometryReader { proxy in
                 Color.clear.preference(
@@ -245,6 +343,10 @@ private struct AllTabsPopoverContent: View {
     @Binding var query: String
     let onDismiss: () -> Void
 
+    @FocusState private var isSearchFocused: Bool
+    @State private var highlightedIndex = 0
+    @State private var hoveredTabID: TabID?
+
     private var filteredTabs: [BrowserTab] {
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
         let spaceTabs = model.orderedSpaceTabs
@@ -267,6 +369,10 @@ private struct AllTabsPopoverContent: View {
                 )
                 .textFieldStyle(.plain)
                 .font(.callout)
+                .focused($isSearchFocused)
+                .onSubmit {
+                    selectHighlightedTab()
+                }
                 if !query.isEmpty {
                     Button {
                         query = ""
@@ -279,66 +385,89 @@ private struct AllTabsPopoverContent: View {
                 }
             }
             .padding(.horizontal, 12)
-            .frame(height: 36)
+            .frame(height: 38)
 
             Divider()
 
-            ScrollView {
-                LazyVStack(alignment: .leading, spacing: 2) {
-                    ForEach(filteredTabs) { tab in
-                        HStack(spacing: 8) {
-                            Button {
-                                model.selectTab(tab.id)
-                                onDismiss()
-                            } label: {
-                                HStack(spacing: 8) {
-                                    TabLoadingFavicon(tab: tab, size: 18)
-                                    VStack(alignment: .leading, spacing: 1) {
-                                        Text(tab.displayTitle)
-                                            .font(.callout)
-                                            .lineLimit(1)
-                                        if let domain = tab.domain {
-                                            Text(domain)
-                                                .font(.caption2)
-                                                .foregroundStyle(.secondary)
+            ScrollViewReader { proxy in
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: 2) {
+                        ForEach(Array(filteredTabs.enumerated()), id: \.element.id) { index, tab in
+                            let isSelected = tab.id == model.selectedTabID
+                            let isHighlighted = index == highlightedIndex
+                            let isHovered = hoveredTabID == tab.id
+
+                            HStack(spacing: 8) {
+                                Button {
+                                    model.selectTab(tab.id)
+                                    onDismiss()
+                                } label: {
+                                    HStack(spacing: 8) {
+                                        TabLoadingFavicon(tab: tab, size: 18)
+                                        VStack(alignment: .leading, spacing: 1) {
+                                            Text(tab.displayTitle)
+                                                .font(.callout.weight(isSelected ? .medium : .regular))
                                                 .lineLimit(1)
+                                            if let domain = tab.domain {
+                                                Text(domain)
+                                                    .font(.caption2)
+                                                    .foregroundStyle(.secondary)
+                                                    .lineLimit(1)
+                                            }
+                                        }
+                                        Spacer(minLength: 4)
+                                        if tab.isPinned {
+                                            Image(systemName: "pin.fill")
+                                                .font(.caption2)
+                                                .foregroundStyle(.tertiary)
+                                        }
+                                        if tab.lifecycleState == .evicted || tab.lifecycleState == .suspended {
+                                            Image(systemName: "moon.fill")
+                                                .font(.system(size: 9))
+                                                .foregroundStyle(.tertiary)
                                         }
                                     }
-                                    Spacer(minLength: 4)
-                                    if tab.isPinned {
-                                        Image(systemName: "pin.fill")
-                                            .font(.caption2)
-                                            .foregroundStyle(.tertiary)
-                                    }
+                                    .contentShape(Rectangle())
                                 }
-                                .contentShape(Rectangle())
-                            }
-                            .buttonStyle(.plain)
+                                .buttonStyle(.plain)
 
-                            Button {
-                                model.closeTab(tab.id)
-                            } label: {
-                                Image(systemName: "xmark")
-                                    .font(.caption2.weight(.semibold))
-                                    .foregroundStyle(.secondary)
-                                    .frame(width: 22, height: 22)
+                                if tab.mediaPlayback != nil {
+                                    TabAudioIndicatorButton(model: model, tab: tab, size: 20)
+                                }
+
+                                if isHovered || isHighlighted || isSelected {
+                                    Button {
+                                        model.closeTab(tab.id)
+                                    } label: {
+                                        Image(systemName: "xmark")
+                                            .font(.caption2.weight(.semibold))
+                                            .foregroundStyle(.secondary)
+                                            .frame(width: 22, height: 22)
+                                    }
+                                    .buttonStyle(SidebarControlStyle())
+                                }
                             }
-                            .buttonStyle(SidebarControlStyle())
+                            .padding(.horizontal, 8)
+                            .frame(height: 40)
+                            .background(
+                                rowBackground(isSelected: isSelected, isHighlighted: isHighlighted, isHovered: isHovered),
+                                in: RoundedRectangle(cornerRadius: 8, style: .continuous)
+                            )
+                            .id(tab.id)
+                            .onHover { hovering in
+                                hoveredTabID = hovering ? tab.id : (hoveredTabID == tab.id ? nil : hoveredTabID)
+                            }
+                            .contextMenu { TabContextMenuContent(model: model, tab: tab) }
                         }
-                        .padding(.horizontal, 8)
-                        .frame(height: 38)
-                        .background(
-                            tab.id == model.selectedTabID
-                                ? Color.accentColor.opacity(0.14)
-                                : .clear,
-                            in: RoundedRectangle(cornerRadius: 8, style: .continuous)
-                        )
-                        .contextMenu { TabContextMenuContent(model: model, tab: tab) }
                     }
+                    .padding(6)
                 }
-                .padding(6)
+                .frame(maxHeight: 360)
+                .onChange(of: highlightedIndex) { _, newIndex in
+                    guard filteredTabs.indices.contains(newIndex) else { return }
+                    proxy.scrollTo(filteredTabs[newIndex].id, anchor: .center)
+                }
             }
-            .frame(maxHeight: 360)
 
             Divider()
 
@@ -354,14 +483,49 @@ private struct AllTabsPopoverContent: View {
 
                 Spacer()
 
-                Text("\(model.orderedSpaceTabs.count)")
+                Text("\(filteredTabs.count)")
                     .font(.caption.monospacedDigit())
                     .foregroundStyle(.secondary)
             }
             .padding(.horizontal, 12)
-            .frame(height: 32)
+            .frame(height: 34)
         }
-        .frame(width: 310)
+        .frame(width: 320)
+        .onAppear {
+            isSearchFocused = true
+            highlightedIndex = filteredTabs.firstIndex { $0.id == model.selectedTabID } ?? 0
+        }
+        .onChange(of: query) { _, _ in
+            highlightedIndex = 0
+        }
+        .onKeyPress(.downArrow) {
+            moveHighlight(by: 1)
+            return .handled
+        }
+        .onKeyPress(.upArrow) {
+            moveHighlight(by: -1)
+            return .handled
+        }
+        .onExitCommand { onDismiss() }
+    }
+
+    private func moveHighlight(by delta: Int) {
+        let count = filteredTabs.count
+        guard count > 0 else { return }
+        highlightedIndex = (highlightedIndex + delta + count) % count
+    }
+
+    private func selectHighlightedTab() {
+        guard filteredTabs.indices.contains(highlightedIndex) else { return }
+        model.selectTab(filteredTabs[highlightedIndex].id)
+        onDismiss()
+    }
+
+    private func rowBackground(isSelected: Bool, isHighlighted: Bool, isHovered: Bool) -> Color {
+        if isHighlighted { return Color.accentColor.opacity(0.16) }
+        if isSelected { return Color.primary.opacity(0.08) }
+        if isHovered { return Color.primary.opacity(0.05) }
+        return .clear
     }
 }
 

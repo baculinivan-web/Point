@@ -356,6 +356,7 @@ public struct BrowserWindowView: View {
                 showsTrafficLights: model.showsWindowTrafficLights,
                 tabBarLayout: model.tabBarLayout,
                 horizontalTabBarStyle: model.horizontalTabBarStyle,
+                isFloatingChrome: isFloatingChrome,
                 isPrivate: model.isPrivate,
                 isFullScreen: $isFullScreen,
                 hostWindow: $hostWindow
@@ -465,6 +466,13 @@ public struct BrowserWindowView: View {
 
     private var sidebarWidth: CGFloat {
         CGFloat(SidebarLayout.clamp(liveSidebarWidth ?? storedSidebarWidth))
+    }
+
+    private var isFloatingChrome: Bool {
+        switch model.tabBarLayout {
+        case .vertical: model.sidebarMode == .autoHide
+        case .horizontal: model.topBarMode == .autoHide
+        }
     }
 
     private var topBarHeight: CGFloat {
@@ -1455,23 +1463,30 @@ private struct WindowAccessor: NSViewRepresentable {
     let showsTrafficLights: Bool
     let tabBarLayout: TabBarLayout
     let horizontalTabBarStyle: HorizontalTabBarStyle
+    let isFloatingChrome: Bool
     let isPrivate: Bool
     @Binding var isFullScreen: Bool
     @Binding var hostWindow: NSWindow?
 
     @MainActor
     final class Coordinator: NSObject {
-        var originalButtonFrames: [ObjectIdentifier: NSRect] = [:]
         weak var window: NSWindow?
+        weak var observedCloseButton: NSButton?
         var showsTrafficLights = true
         var tabBarLayout: TabBarLayout = .vertical
         var horizontalTabBarStyle: HorizontalTabBarStyle = .standard
+        var isFloatingChrome = false
         var isPrivate = false
         var onFullScreenChange: (@MainActor (Bool) -> Void)?
         var lastReportedFullScreen: Bool?
+        private var baseTitlebarHeight: CGFloat?
+        private var measuredButtonPitch: CGFloat?
+        private var isApplyingTrafficLights = false
+        private var isRelayoutScheduled = false
         private var lastAppliedShowsTrafficLights: Bool?
         private var lastAppliedTabBarLayout: TabBarLayout?
         private var lastAppliedHorizontalStyle: HorizontalTabBarStyle?
+        private var lastAppliedIsFloatingChrome: Bool?
         private var lastAppliedIsPrivate: Bool?
 
         deinit {
@@ -1483,6 +1498,7 @@ private struct WindowAccessor: NSViewRepresentable {
             showsTrafficLights: Bool,
             tabBarLayout: TabBarLayout,
             horizontalTabBarStyle: HorizontalTabBarStyle,
+            isFloatingChrome: Bool,
             isPrivate: Bool,
             onFullScreenChange: @escaping @MainActor (Bool) -> Void
         ) {
@@ -1492,57 +1508,104 @@ private struct WindowAccessor: NSViewRepresentable {
                 || lastAppliedShowsTrafficLights != showsTrafficLights
                 || lastAppliedTabBarLayout != tabBarLayout
                 || lastAppliedHorizontalStyle != horizontalTabBarStyle
+                || lastAppliedIsFloatingChrome != isFloatingChrome
                 || lastAppliedIsPrivate != isPrivate
             self.showsTrafficLights = showsTrafficLights
             self.tabBarLayout = tabBarLayout
             self.horizontalTabBarStyle = horizontalTabBarStyle
+            self.isFloatingChrome = isFloatingChrome
             self.isPrivate = isPrivate
             self.onFullScreenChange = onFullScreenChange
 
             if windowChanged {
-                if let currentWindow = self.window {
-                    NotificationCenter.default.removeObserver(
-                        self,
-                        name: NSWindow.didEnterFullScreenNotification,
-                        object: currentWindow
-                    )
-                    NotificationCenter.default.removeObserver(
-                        self,
-                        name: NSWindow.didExitFullScreenNotification,
-                        object: currentWindow
-                    )
-                }
+                removeObservers()
                 self.window = window
+                baseTitlebarHeight = nil
+                measuredButtonPitch = nil
                 lastReportedFullScreen = nil
-                NotificationCenter.default.addObserver(
-                    self,
-                    selector: #selector(fullScreenStateDidChange),
-                    name: NSWindow.didEnterFullScreenNotification,
-                    object: window
-                )
-                NotificationCenter.default.addObserver(
-                    self,
-                    selector: #selector(fullScreenStateDidChange),
-                    name: NSWindow.didExitFullScreenNotification,
-                    object: window
-                )
+                installObservers(for: window)
             }
 
             guard configChanged else { return }
             lastAppliedShowsTrafficLights = showsTrafficLights
             lastAppliedTabBarLayout = tabBarLayout
             lastAppliedHorizontalStyle = horizontalTabBarStyle
+            lastAppliedIsFloatingChrome = isFloatingChrome
             lastAppliedIsPrivate = isPrivate
             applyWindowConfiguration()
             if windowChanged {
-                DispatchQueue.main.async { [weak self] in
-                    self?.applyWindowConfiguration()
-                }
+                scheduleTrafficLightRelayout()
             }
         }
 
-        @objc private func fullScreenStateDidChange(_ notification: Notification) {
+        private func removeObservers() {
+            NotificationCenter.default.removeObserver(self)
+            observedCloseButton = nil
+        }
+
+        private func installObservers(for window: NSWindow) {
+            let center = NotificationCenter.default
+            let windowNotifications: [Notification.Name] = [
+                NSWindow.didEnterFullScreenNotification,
+                NSWindow.didExitFullScreenNotification,
+                NSWindow.didResizeNotification,
+                NSWindow.didEndLiveResizeNotification,
+                NSWindow.didBecomeKeyNotification,
+                NSWindow.didResignKeyNotification,
+                NSWindow.didChangeScreenNotification
+            ]
+            for name in windowNotifications {
+                center.addObserver(
+                    self,
+                    selector: #selector(windowLayoutDidChange),
+                    name: name,
+                    object: window
+                )
+            }
+            observeCloseButtonIfNeeded(in: window)
+        }
+
+        private func observeCloseButtonIfNeeded(in window: NSWindow) {
+            guard let closeButton = window.standardWindowButton(.closeButton),
+                  observedCloseButton !== closeButton
+            else { return }
+            if let previous = observedCloseButton {
+                NotificationCenter.default.removeObserver(
+                    self,
+                    name: NSView.frameDidChangeNotification,
+                    object: previous
+                )
+            }
+            observedCloseButton = closeButton
+            closeButton.postsFrameChangedNotifications = true
+            NotificationCenter.default.addObserver(
+                self,
+                selector: #selector(trafficLightFrameDidChange),
+                name: NSView.frameDidChangeNotification,
+                object: closeButton
+            )
+        }
+
+        @objc private func windowLayoutDidChange(_ notification: Notification) {
             applyWindowConfiguration()
+            if notification.name == NSWindow.didExitFullScreenNotification {
+                scheduleTrafficLightRelayout()
+            }
+        }
+
+        @objc private func trafficLightFrameDidChange(_ notification: Notification) {
+            guard !isApplyingTrafficLights else { return }
+            scheduleTrafficLightRelayout()
+        }
+
+        private func scheduleTrafficLightRelayout() {
+            guard !isRelayoutScheduled else { return }
+            isRelayoutScheduled = true
+            DispatchQueue.main.async { [weak self] in
+                guard let self else { return }
+                self.isRelayoutScheduled = false
+                self.applyTrafficLightsLayout()
+            }
         }
 
         private func applyWindowConfiguration() {
@@ -1566,42 +1629,81 @@ private struct WindowAccessor: NSViewRepresentable {
                 onFullScreenChange?(isFullScreen)
             }
 
-            for type in [
-                NSWindow.ButtonType.closeButton,
+            observeCloseButtonIfNeeded(in: window)
+            applyTrafficLightsLayout()
+        }
+
+        private func applyTrafficLightsLayout() {
+            guard let window, !isApplyingTrafficLights else { return }
+            isApplyingTrafficLights = true
+            defer { isApplyingTrafficLights = false }
+
+            let isFullScreen = window.styleMask.contains(.fullScreen)
+            let buttonTypes: [NSWindow.ButtonType] = [
+                .closeButton,
                 .miniaturizeButton,
                 .zoomButton
-            ] {
-                guard let button = window.standardWindowButton(type) else { continue }
-                let key = ObjectIdentifier(button)
-                let originalFrame = originalButtonFrames[key] ?? button.frame
-                originalButtonFrames[key] = originalFrame
-                if !isFullScreen {
-                    let targetOrigin: NSPoint
-                    switch tabBarLayout {
-                    case .vertical:
-                        targetOrigin = NSPoint(
-                            x: originalFrame.origin.x + 14,
-                            y: originalFrame.origin.y - 12
-                        )
-                    case .horizontal:
-                        let topRowHeight = TopTabBarLayout.topRowHeight(for: horizontalTabBarStyle)
-                        let yPosition: CGFloat
-                        if let superview = button.superview, superview.bounds.height > 0 {
-                            yPosition = superview.bounds.height
-                                - (topRowHeight + originalFrame.height) / 2
-                        } else {
-                            let fallbackOffset: CGFloat = horizontalTabBarStyle == .minimal ? 8 : 5
-                            yPosition = originalFrame.origin.y - fallbackOffset
-                        }
-                        targetOrigin = NSPoint(
-                            x: originalFrame.origin.x + 10,
-                            y: yPosition
-                        )
-                    }
-                    button.setFrameOrigin(targetOrigin)
-                }
+            ]
+            let buttons = buttonTypes.compactMap { window.standardWindowButton($0) }
+            guard buttons.count == 3 else { return }
 
-                // In full screen AppKit owns the traffic-light reveal on top-edge hover.
+            if measuredButtonPitch == nil {
+                let delta = buttons[1].frame.origin.x - buttons[0].frame.origin.x
+                if delta >= 16 && delta <= 32 {
+                    measuredButtonPitch = delta
+                }
+            }
+            let pitch = measuredButtonPitch ?? WindowTrafficLightLayout.defaultButtonPitch
+
+            if let titlebarView = buttons[0].superview,
+               let titlebarContainer = titlebarView.superview {
+                if baseTitlebarHeight == nil, titlebarContainer.frame.height > 0 {
+                    baseTitlebarHeight = titlebarContainer.frame.height
+                }
+                if !isFullScreen {
+                    let layout = WindowTrafficLightLayout.metrics(
+                        tabBarLayout: tabBarLayout,
+                        horizontalStyle: horizontalTabBarStyle,
+                        isFloatingChrome: isFloatingChrome
+                    )
+                    let baseHeight = baseTitlebarHeight ?? titlebarContainer.frame.height
+                    let targetHeight = showsTrafficLights
+                        ? layout.requiredTitlebarHeight(
+                            baseHeight: baseHeight,
+                            buttonHeight: buttons[0].frame.height
+                        )
+                        : baseHeight
+                    if abs(titlebarContainer.frame.height - targetHeight) > 0.5,
+                       let themeFrame = titlebarContainer.superview {
+                        let newY = themeFrame.isFlipped
+                            ? 0
+                            : themeFrame.bounds.height - targetHeight
+                        titlebarContainer.frame = NSRect(
+                            x: titlebarContainer.frame.origin.x,
+                            y: newY,
+                            width: titlebarContainer.frame.width,
+                            height: targetHeight
+                        )
+                        titlebarView.frame = titlebarContainer.bounds
+                    }
+
+                    for (index, button) in buttons.enumerated() {
+                        let targetOrigin = layout.origin(
+                            forButtonIndex: index,
+                            buttonSize: button.frame.size,
+                            buttonPitch: pitch,
+                            superviewHeight: titlebarView.bounds.height,
+                            isSuperviewFlipped: titlebarView.isFlipped
+                        )
+                        if button.frame.origin != targetOrigin {
+                            button.setFrameOrigin(targetOrigin)
+                        }
+                    }
+                }
+            }
+
+            // In full screen AppKit owns the traffic-light reveal on top-edge hover.
+            for button in buttons {
                 button.isHidden = isFullScreen ? false : !showsTrafficLights
             }
         }
@@ -1620,6 +1722,7 @@ private struct WindowAccessor: NSViewRepresentable {
                 showsTrafficLights: showsTrafficLights,
                 tabBarLayout: tabBarLayout,
                 horizontalTabBarStyle: horizontalTabBarStyle,
+                isFloatingChrome: isFloatingChrome,
                 isPrivate: isPrivate,
                 onFullScreenChange: { isFullScreen = $0 }
             )
@@ -1641,6 +1744,7 @@ private struct WindowAccessor: NSViewRepresentable {
                     showsTrafficLights: showsTrafficLights,
                     tabBarLayout: tabBarLayout,
                     horizontalTabBarStyle: horizontalTabBarStyle,
+                    isFloatingChrome: isFloatingChrome,
                     isPrivate: isPrivate,
                     onFullScreenChange: { isFullScreen = $0 }
                 )
@@ -1654,6 +1758,7 @@ private struct WindowAccessor: NSViewRepresentable {
                 showsTrafficLights: showsTrafficLights,
                 tabBarLayout: tabBarLayout,
                 horizontalTabBarStyle: horizontalTabBarStyle,
+                isFloatingChrome: isFloatingChrome,
                 isPrivate: isPrivate,
                 onFullScreenChange: { isFullScreen = $0 }
             )

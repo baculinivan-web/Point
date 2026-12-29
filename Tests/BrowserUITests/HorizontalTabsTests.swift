@@ -124,6 +124,76 @@ struct HorizontalTabsTests {
         #expect(model.activeSplitTabs.map(\.id) == [b, c])
     }
 
+    @Test
+    func trafficLightLayoutCentersCleanlyAndPreventsOverlapAcrossModes() {
+        let verticalPinned = WindowTrafficLightLayout.metrics(
+            tabBarLayout: .vertical,
+            horizontalStyle: .standard,
+            isFloatingChrome: false
+        )
+        #expect(verticalPinned.leadingX == 16)
+        #expect(verticalPinned.centerYFromTop == 19)
+        #expect(verticalPinned.requiredTitlebarHeight(baseHeight: 32) == 32)
+
+        let verticalFloating = WindowTrafficLightLayout.metrics(
+            tabBarLayout: .vertical,
+            horizontalStyle: .standard,
+            isFloatingChrome: true
+        )
+        #expect(verticalFloating.leadingX == SidebarLayout.floatingInset + 14)
+        #expect(verticalFloating.centerYFromTop == SidebarLayout.floatingInset + 19)
+        #expect(verticalFloating.requiredTitlebarHeight(baseHeight: 32) >= 36)
+
+        let standardPinned = WindowTrafficLightLayout.metrics(
+            tabBarLayout: .horizontal,
+            horizontalStyle: .standard,
+            isFloatingChrome: false
+        )
+        #expect(standardPinned.centerYFromTop == TopTabBarLayout.standardTabRowHeight / 2)
+
+        let minimalPinned = WindowTrafficLightLayout.metrics(
+            tabBarLayout: .horizontal,
+            horizontalStyle: .minimal,
+            isFloatingChrome: false
+        )
+        #expect(minimalPinned.centerYFromTop == TopTabBarLayout.minimalTotalHeight / 2)
+
+        let zoomRightEdge = standardPinned.leadingX
+            + WindowTrafficLightLayout.defaultButtonPitch * 2
+            + WindowTrafficLightLayout.defaultButtonSize.width
+        let standardInset = WindowTrafficLightLayout.horizontalLeadingInset(
+            style: .standard,
+            isFloating: false,
+            isFullScreen: false
+        )
+        #expect(standardInset >= zoomRightEdge + WindowTrafficLightLayout.trailingBreathingRoom)
+        #expect(
+            WindowTrafficLightLayout.horizontalLeadingInset(
+                style: .standard,
+                isFloating: false,
+                isFullScreen: true
+            ) == 10
+        )
+
+        let unflippedOrigin = standardPinned.origin(
+            forButtonIndex: 0,
+            buttonSize: CGSize(width: 14, height: 14),
+            buttonPitch: 23,
+            superviewHeight: 32,
+            isSuperviewFlipped: false
+        )
+        #expect(unflippedOrigin == CGPoint(x: 15, y: 5))
+
+        let flippedOrigin = standardPinned.origin(
+            forButtonIndex: 2,
+            buttonSize: CGSize(width: 14, height: 14),
+            buttonPitch: 23,
+            superviewHeight: 32,
+            isSuperviewFlipped: true
+        )
+        #expect(flippedOrigin == CGPoint(x: 61, y: 13))
+    }
+
     private func makeModel() -> (BrowserWindowModel, () -> Void) {
         let suiteName = "HorizontalTabsTests.\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suiteName)!
