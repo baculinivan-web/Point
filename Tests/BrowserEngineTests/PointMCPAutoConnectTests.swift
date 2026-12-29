@@ -71,7 +71,8 @@ struct PointMCPAutoConnectTests {
           </div>
           <div id="modal" role="dialog" style="display:none;width:420px;height:300px;">
             <div id="step1">
-              <input id="c-url" data-testid="custom-connector-url" type="url" placeholder="https://..." style="width:280px;height:30px;">
+              <label for="c-url">Server URL</label>
+              <input id="c-url" data-testid="custom-connector-url" type="url" value="Point " placeholder="https://mcp.example.com/mcp" style="width:280px;height:30px;">
               <button id="cont-btn" data-testid="custom-connector-continue" type="button">Continue</button>
             </div>
             <div id="step2" style="display:none;">

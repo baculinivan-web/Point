@@ -104,7 +104,7 @@ public enum PointMCPAutoConnectAdapter {
                 continueButtonSelectors: [
                     "[data-testid='custom-connector-continue']"
                 ],
-                submitButtonKeywords: ["add", "connect", "save", "continue", "добавить", "подключить", "сохранить", "продолжить"],
+                submitButtonKeywords: ["add", "connect", "save", "добавить", "подключить", "сохранить"],
                 followUpConfirmKeywords: ["connect", "add", "confirm", "continue", "allow", "enable", "save", "done", "подключить", "добавить", "подтвердить", "продолжить", "разрешить", "сохранить", "готово"],
                 connectedIndicatorKeywords: connectedKeywords,
                 authNoneSelectValues: ["NONE", "none", "no_auth"],
@@ -260,14 +260,25 @@ public enum PointMCPAutoConnectAdapter {
         ? window.HTMLTextAreaElement?.prototype
         : window.HTMLInputElement?.prototype;
       const setter = proto ? Object.getOwnPropertyDescriptor(proto, 'value')?.set : null;
-      if (setter) setter.call(input, value);
-      else input.value = value;
-      try {
-        input.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertText', data: value }));
-      } catch (_) {
+      const applyValue = (next) => {
+        const previous = input.value;
+        const tracker = input._valueTracker;
+        if (tracker && typeof tracker.setValue === 'function') {
+          tracker.setValue(previous === next ? '' : previous);
+        }
+        if (setter) setter.call(input, next);
+        else input.value = next;
         input.dispatchEvent(new Event('input', { bubbles: true }));
+        input.dispatchEvent(new Event('change', { bubbles: true }));
+      };
+      if (input.value && input.value !== value) {
+        applyValue('');
       }
-      input.dispatchEvent(new Event('change', { bubbles: true }));
+      applyValue(value);
+      if (input.value !== value) {
+        applyValue('');
+        applyValue(value);
+      }
     };
 
     const setReactSelectValue = (select, value) => {
@@ -326,6 +337,19 @@ public enum PointMCPAutoConnectAdapter {
       return null;
     };
 
+    const isURLInputField = (el) => {
+      if (!el) return false;
+      if ((el.type || '').toLowerCase() === 'url') return true;
+      for (const selector of config?.urlInputSelectors || []) {
+        if (!selector) continue;
+        try {
+          if (el.matches(selector)) return true;
+        } catch (_) {}
+      }
+      const meta = labelTextForInput(el);
+      return meta.includes('server url') || meta.includes('mcp server') || meta.includes('https://') || /\\burl\\b/i.test(meta);
+    };
+
     const findConnectorInputs = (root, allowPositionalFallback = false) => {
       const inputs = Array.from(
         root.querySelectorAll('input:not([type="hidden"]):not([type="checkbox"]):not([type="radio"]):not([type="submit"]):not([type="file"]), textarea')
@@ -346,16 +370,16 @@ public enum PointMCPAutoConnectAdapter {
         || matchByKeywords(inputs, config?.urlInputKeywords);
       if (urlInput && isSearchInput(urlInput)) urlInput = null;
 
-      const remaining = inputs.filter((el) => el !== urlInput);
+      const remaining = inputs.filter((el) => el !== urlInput && !isURLInputField(el));
       let descriptionInput = queryFirstVisible(root, config?.descriptionInputSelectors);
-      if (descriptionInput === urlInput || (descriptionInput && isSearchInput(descriptionInput))) {
+      if (descriptionInput === urlInput || isURLInputField(descriptionInput) || (descriptionInput && isSearchInput(descriptionInput))) {
         descriptionInput = null;
       }
 
       const namePool = remaining.filter((el) => el !== descriptionInput && el.tagName !== 'TEXTAREA');
       let nameInput = queryFirstVisible(root, config?.nameInputSelectors)
         || matchByKeywords(namePool, config?.nameInputKeywords);
-      if (nameInput === urlInput || (nameInput && isSearchInput(nameInput))) nameInput = null;
+      if (nameInput === urlInput || isURLInputField(nameInput) || (nameInput && isSearchInput(nameInput))) nameInput = null;
 
       if (!urlInput && allowPositionalFallback && namePool.length >= 2) {
         nameInput = nameInput || namePool[0];
@@ -473,7 +497,7 @@ public enum PointMCPAutoConnectAdapter {
     };
 
     const hasVisibleError = (root) => {
-      const errorPattern = /failed to connect|unable to connect|could not connect|connection failed|error creating|invalid url|invalid mcp|cannot connect|failed to fetch|timed out|something went wrong|не удалось подключ|ошибка подключ|ошибка создан|неверный url|некорректный url|произошла ошибка/i;
+      const errorPattern = /url must start with https|failed to connect|unable to connect|could not connect|connection failed|error creating|invalid url|invalid mcp|cannot connect|failed to fetch|timed out|something went wrong|не удалось подключ|ошибка подключ|ошибка создан|неверный url|некорректный url|произошла ошибка/i;
       const targets = [];
       if (root) {
         targets.push(...Array.from(root.querySelectorAll('[role="alert"], [aria-live="assertive"], [class*="error"], [class*="danger"], [class*="destructive"], p, span, div')));
@@ -536,8 +560,10 @@ public enum PointMCPAutoConnectAdapter {
         const pair = findConnectorInputs(container, false);
         if (!pair.urlInput) return;
         if ((pair.urlInput.value || '').trim() === mcpURL) { done = true; cleanup(); return; }
-        if (pair.nameInput && !(pair.nameInput.value || '').trim()) setReactInputValue(pair.nameInput, connectorName);
-        if (pair.descriptionInput && !(pair.descriptionInput.value || '').trim() && connectorDescription) {
+        if (pair.nameInput && !isURLInputField(pair.nameInput) && !(pair.nameInput.value || '').trim()) {
+          setReactInputValue(pair.nameInput, connectorName);
+        }
+        if (pair.descriptionInput && !isURLInputField(pair.descriptionInput) && !(pair.descriptionInput.value || '').trim() && connectorDescription) {
           setReactInputValue(pair.descriptionInput, connectorDescription);
         }
         setReactInputValue(pair.urlInput, mcpURL);
@@ -613,31 +639,50 @@ public enum PointMCPAutoConnectAdapter {
       inputs = found.pair;
     }
 
-    if (inputs.nameInput) setReactInputValue(inputs.nameInput, connectorName);
-    if (inputs.descriptionInput && connectorDescription) setReactInputValue(inputs.descriptionInput, connectorDescription);
+    const continueBtn = queryFirstVisible(formContainer, config?.continueButtonSelectors);
+    const isURLOnlyStep = Boolean(continueBtn) && !inputs.nameInput;
+
+    if (!isURLOnlyStep && inputs.nameInput && !isURLInputField(inputs.nameInput)) {
+      setReactInputValue(inputs.nameInput, connectorName);
+    }
+    if (!isURLOnlyStep && inputs.descriptionInput && !isURLInputField(inputs.descriptionInput) && connectorDescription) {
+      setReactInputValue(inputs.descriptionInput, connectorDescription);
+    }
     setReactInputValue(inputs.urlInput, mcpURL);
     await delay(150);
+    if ((inputs.urlInput.value || '').trim() !== mcpURL) {
+      setReactInputValue(inputs.urlInput, mcpURL);
+      await delay(100);
+    }
     selectNoAuthIfPresent(formContainer);
     await delay(150);
 
     // Claude 2-step wizard: Step 1 only has URL + Continue ("Checking the server…") -> wait for Step 2.
-    const continueBtn = queryFirstVisible(formContainer, config?.continueButtonSelectors);
     if (continueBtn) {
       activateElement(continueBtn);
       await delay(400);
-      await waitUntil(() => {
+      const step1Result = await waitUntil(() => {
         const dialog = topVisibleDialog();
-        if (!dialog) return true;
-        const stillStep1 = queryFirstVisible(dialog, config?.urlInputSelectors);
-        if (!stillStep1) return true;
-        const nameOnStep2 = queryFirstVisible(dialog, config?.nameInputSelectors);
-        return Boolean(nameOnStep2);
-      }, 10000);
+        if (!dialog) return 'closed';
+        if (hasVisibleError(dialog)) return 'error';
+        const stillStep1URL = queryFirstVisible(dialog, config?.urlInputSelectors);
+        const stillStep1Continue = queryFirstVisible(dialog, config?.continueButtonSelectors);
+        if (!stillStep1URL || !stillStep1Continue) return 'advanced';
+        const step2Check = findConnectorInputs(dialog, false);
+        if (step2Check.nameInput && !isURLInputField(step2Check.nameInput)) return 'advanced';
+        return null;
+      }, 12000);
+      if (step1Result === 'error') {
+        return { status: 'fallback', reason: 'connection_error' };
+      }
+      if (!step1Result) {
+        return { status: 'awaiting_confirmation' };
+      }
       const nextDialog = topVisibleDialog();
       if (!nextDialog) return { status: 'connected', verified: hasConnectedConfirmation(connectorName, mcpURL) };
       formContainer = nextDialog;
       const step2Inputs = findConnectorInputs(formContainer, false);
-      if (step2Inputs.nameInput && !(step2Inputs.nameInput.value || '').trim()) {
+      if (step2Inputs.nameInput && !isURLInputField(step2Inputs.nameInput) && !(step2Inputs.nameInput.value || '').trim()) {
         setReactInputValue(step2Inputs.nameInput, connectorName);
       }
       await delay(150);
