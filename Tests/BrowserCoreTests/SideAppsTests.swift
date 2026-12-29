@@ -4,18 +4,12 @@ import Testing
 
 @Suite("Side Apps core logic")
 struct SideAppsCoreTests {
-    @Test("Detects popular AI chatbot providers and ignores non-chat or auth hosts")
+    @Test("Detects ChatGPT, Gemini, and Claude and ignores non-chat or auth hosts")
     func detectsSupportedAIProviders() {
         #expect(SideAppAIProvider.detect(for: URL(string: "https://chatgpt.com/c/123")) == .chatgpt)
         #expect(SideAppAIProvider.detect(for: URL(string: "https://chat.openai.com")) == .chatgpt)
         #expect(SideAppAIProvider.detect(for: URL(string: "https://gemini.google.com/app")) == .gemini)
         #expect(SideAppAIProvider.detect(for: URL(string: "https://claude.ai/new")) == .claude)
-        #expect(SideAppAIProvider.detect(for: URL(string: "https://www.perplexity.ai/search")) == .perplexity)
-        #expect(SideAppAIProvider.detect(for: URL(string: "https://perplexity.ai")) == .perplexity)
-        #expect(SideAppAIProvider.detect(for: URL(string: "https://chat.deepseek.com")) == .deepseek)
-        #expect(SideAppAIProvider.detect(for: URL(string: "https://grok.com")) == .grok)
-        #expect(SideAppAIProvider.detect(for: URL(string: "https://chat.mistral.ai/chat")) == .mistral)
-        #expect(SideAppAIProvider.detect(for: URL(string: "https://copilot.microsoft.com")) == .copilot)
 
         // Auth subdomains, generic sites, and non-web schemes must not trigger AI mode.
         #expect(SideAppAIProvider.detect(for: URL(string: "https://accounts.google.com/signin")) == nil)

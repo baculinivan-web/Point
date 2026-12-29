@@ -670,9 +670,7 @@ public final class WebEngineSession: NSObject {
         mcpURL: URL,
         timeoutMilliseconds: Int = 5_000
     ) async -> PointMCPAutoConnectStatus {
-        guard let config = PointMCPAutoConnectAdapter.config(for: provider) else {
-            return .fallbackNeeded(reason: "unsupported_provider")
-        }
+        let config = PointMCPAutoConnectAdapter.config(for: provider)
         let raw = try? await webView.callAsyncJavaScript(
             PointMCPAutoConnectAdapter.autoConnectScript,
             arguments: [

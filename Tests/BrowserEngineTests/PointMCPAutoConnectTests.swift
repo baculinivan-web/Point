@@ -51,6 +51,66 @@ struct PointMCPAutoConnectTests {
         #expect(submittedURL == mcpURL.absoluteString)
     }
 
+    @Test("Auto-connect handles Claude live /plugins/yours Radix dropdown and 2-step custom connector wizard")
+    func autoConnectClaudeLiveTwoStepWizard() async throws {
+        let session = WebEngineSession(tabID: TabID(), websiteDataStore: .nonPersistent(), isSideApp: true)
+        defer { session.invalidate() }
+        session.webView.frame = CGRect(x: 0, y: 0, width: 640, height: 720)
+
+        let html = """
+        <!doctype html>
+        <html><body>
+          <button id="add-btn" type="button" data-testid="list-add" aria-label="Add">+</button>
+          <div id="menu" style="display:none;">
+            <div role="menuitem" data-testid="plugins-add-connector">Add custom connector</div>
+          </div>
+          <div id="modal" role="dialog" style="display:none;width:420px;height:300px;">
+            <div id="step1">
+              <input id="c-url" data-testid="custom-connector-url" type="url" placeholder="https://..." style="width:280px;height:30px;">
+              <button id="cont-btn" data-testid="custom-connector-continue" type="button">Continue</button>
+            </div>
+            <div id="step2" style="display:none;">
+              <input id="c-name" type="text" placeholder="Connector name" style="width:280px;height:30px;">
+              <button id="finish-btn" type="button">Add</button>
+            </div>
+          </div>
+          <script>
+            window.__wizard = null;
+            document.getElementById('add-btn').addEventListener('pointerdown', () => {
+              document.getElementById('menu').style.display = 'block';
+            });
+            document.querySelector('[data-testid="plugins-add-connector"]').addEventListener('click', () => {
+              document.getElementById('menu').style.display = 'none';
+              document.getElementById('modal').style.display = 'block';
+            });
+            document.getElementById('cont-btn').addEventListener('click', () => {
+              document.getElementById('cont-btn').textContent = 'Checking the server…';
+              setTimeout(() => {
+                document.getElementById('step1').style.display = 'none';
+                document.getElementById('step2').style.display = 'block';
+              }, 80);
+            });
+            document.getElementById('finish-btn').addEventListener('click', () => {
+              window.__wizard = {
+                url: document.getElementById('c-url').value,
+                name: document.getElementById('c-name').value
+              };
+            });
+          </script>
+        </body></html>
+        """
+        try await loadHTML(html, baseURL: URL(string: "https://claude.ai/plugins/yours")!, in: session.webView)
+
+        let mcpURL = URL(string: "https://relay.point.dev/m/" + String(repeating: "c", count: 43))!
+        let status = await session.runMCPAutoConnect(provider: .claude, mcpURL: mcpURL, timeoutMilliseconds: 2_500)
+        #expect(status == .connected)
+
+        let submittedURL = try await session.webView.evaluateJavaScript("window.__wizard?.url") as? String
+        let submittedName = try await session.webView.evaluateJavaScript("window.__wizard?.name") as? String
+        #expect(submittedURL == mcpURL.absoluteString)
+        #expect(submittedName == "Point")
+    }
+
     @Test("Detects existing Point connector, pauses for consent checkboxes, and falls back gracefully")
     func duplicateConsentAndFallback() async throws {
         let session = WebEngineSession(tabID: TabID(), websiteDataStore: .nonPersistent(), isSideApp: true)
@@ -87,8 +147,8 @@ struct PointMCPAutoConnectTests {
 
         // 3. Unrecognized page -> soft fallbackNeeded
         let unknownHTML = "<!doctype html><html><body><p>Sign in required</p></body></html>"
-        try await loadHTML(unknownHTML, baseURL: URL(string: "https://www.perplexity.ai/settings/connectors")!, in: session.webView)
-        let fallbackStatus = await session.runMCPAutoConnect(provider: .perplexity, mcpURL: mcpURL, timeoutMilliseconds: 600)
+        try await loadHTML(unknownHTML, baseURL: URL(string: "https://gemini.google.com/customize/connectors")!, in: session.webView)
+        let fallbackStatus = await session.runMCPAutoConnect(provider: .gemini, mcpURL: mcpURL, timeoutMilliseconds: 600)
         if case .fallbackNeeded = fallbackStatus {
             // expected
         } else {
@@ -195,45 +255,50 @@ struct PointMCPAutoConnectTests {
         session.webView.frame = CGRect(x: 0, y: 0, width: 640, height: 720)
         let mcpURL = URL(string: "https://relay.point.dev/m/" + String(repeating: "z", count: 43))!
 
-        // 1. Settings dialog containing a search bar + Add button that opens a SECOND nested dialog.
-        let nestedHTML = """
+        // 1. Live ChatGPT /plugins flow: search bar + Add dropdown -> Add custom MCP server -> modal with file input, Name, Description, URL, Auth select, Consent checkbox.
+        let chatGPTPluginsHTML = """
         <!doctype html>
         <html><body>
-          <aside><button id="sidebar-create">Create</button></aside>
-          <div id="settings-dialog" role="dialog" style="width:500px;height:500px;">
-            <input id="search-box" type="text" placeholder="Search apps and connectors" style="width:300px;height:30px;">
-            <button id="real-create" type="button">Create an MCP app</button>
+          <input id="search-box" type="text" placeholder="Search plugins" style="width:300px;height:30px;">
+          <button id="add-trigger" type="button" aria-label="Add">Add</button>
+          <div id="dropdown" style="display:none;">
+            <div role="menuitem" id="add-mcp-item">Add custom MCP server</div>
           </div>
-          <div id="create-dialog" role="dialog" style="display:none;width:420px;height:360px;">
-            <input id="app-name" type="text" placeholder="Name" style="width:260px;height:30px;">
-            <input id="app-url" type="url" placeholder="MCP server URL" style="width:260px;height:30px;">
-            <button id="confirm-create" type="button">Create</button>
+          <div id="create-dialog" role="dialog" style="display:none;width:440px;height:460px;">
+            <input type="file" name="app-icon">
+            <input id="app-name" type="text" placeholder="Custom Tool" style="width:260px;height:30px;">
+            <textarea id="app-desc" placeholder="Explain what it does in a few words" style="width:260px;height:40px;"></textarea>
+            <input id="app-url" type="url" aria-label="Server URL" placeholder="https://example.com/mcp" style="width:260px;height:30px;">
+            <select id="app-auth">
+              <option value="OAUTH" selected>OAuth</option>
+              <option value="NONE">No authentication</option>
+            </select>
+            <button id="consent" type="button" role="checkbox" aria-checked="false" style="width:20px;height:20px;"></button>
+            <button id="confirm-create" type="submit">Create as a plugin</button>
           </div>
           <script>
-            window.__created = null;
-            document.getElementById('real-create').addEventListener('click', () => {
-              document.getElementById('create-dialog').style.display = 'block';
+            document.getElementById('add-trigger').addEventListener('pointerdown', () => {
+              document.getElementById('dropdown').style.display = 'block';
             });
-            document.getElementById('confirm-create').addEventListener('click', () => {
-              window.__created = {
-                search: document.getElementById('search-box').value,
-                name: document.getElementById('app-name').value,
-                url: document.getElementById('app-url').value
-              };
+            document.getElementById('add-mcp-item').addEventListener('click', () => {
+              document.getElementById('dropdown').style.display = 'none';
+              document.getElementById('create-dialog').style.display = 'block';
             });
           </script>
         </body></html>
         """
-        try await loadHTML(nestedHTML, baseURL: URL(string: "https://chatgpt.com/#settings/Apps")!, in: session.webView)
+        try await loadHTML(chatGPTPluginsHTML, baseURL: URL(string: "https://chatgpt.com/plugins")!, in: session.webView)
         let status = await session.runMCPAutoConnect(provider: .chatgpt, mcpURL: mcpURL, timeoutMilliseconds: 2_000)
-        #expect(status == .connected)
+        #expect(status == .awaitingConfirmation)
 
-        let searchVal = try await session.webView.evaluateJavaScript("window.__created?.search") as? String
-        let createdName = try await session.webView.evaluateJavaScript("window.__created?.name") as? String
-        let createdURL = try await session.webView.evaluateJavaScript("window.__created?.url") as? String
+        let searchVal = try await session.webView.evaluateJavaScript("document.getElementById('search-box').value") as? String
+        let createdName = try await session.webView.evaluateJavaScript("document.getElementById('app-name').value") as? String
+        let createdURL = try await session.webView.evaluateJavaScript("document.getElementById('app-url').value") as? String
+        let authVal = try await session.webView.evaluateJavaScript("document.getElementById('app-auth').value") as? String
         #expect(searchVal == "")
         #expect(createdName == "Point")
         #expect(createdURL == mcpURL.absoluteString)
+        #expect(authVal == "NONE")
 
         // 2. When auto-click falls back, opening the connector modal manually still triggers the MutationObserver auto-filler.
         let manualHTML = """

@@ -39,20 +39,20 @@ struct PointMCPCoreTests {
         #expect(!PointMCPRelaySettings.isValidSecret(String(repeating: "/", count: 43)))
     }
 
-    @Test("Provides Remote MCP descriptors for Claude, ChatGPT, Perplexity, Mistral, and Gemini")
+    @Test("Provides Remote MCP descriptors for Claude, ChatGPT, and Gemini")
     func providerDescriptors() {
-        let supported: [SideAppAIProvider] = [.claude, .chatgpt, .perplexity, .mistral, .gemini]
+        let supported: [SideAppAIProvider] = [.claude, .chatgpt, .gemini]
         for provider in supported {
             let descriptor = PointMCPProviderDescriptor.descriptor(for: provider)
             #expect(descriptor != nil)
             #expect(descriptor?.connectorName == "Point")
             #expect(descriptor?.connectorSettingsURL.scheme == "https")
         }
-        #expect(PointMCPProviderDescriptor.descriptor(for: .chatgpt)?.connectorSettingsURL.absoluteString == "https://chatgpt.com/#settings/Apps")
+        #expect(PointMCPProviderDescriptor.descriptor(for: .claude)?.connectorSettingsURL.absoluteString == "https://claude.ai/plugins/yours")
+        #expect(PointMCPProviderDescriptor.descriptor(for: .chatgpt)?.connectorSettingsURL.absoluteString == "https://chatgpt.com/plugins")
         #expect(PointMCPProviderDescriptor.descriptor(for: .gemini)?.connectorSettingsURL.absoluteString == "https://gemini.google.com/customize/connectors")
         #expect(PointMCPProviderDescriptor.descriptor(for: .gemini)?.hasCaveatNote == true)
         #expect(PointMCPProviderDescriptor.descriptor(for: .claude)?.hasCaveatNote == false)
-        #expect(PointMCPProviderDescriptor.descriptor(for: .deepseek) == nil)
         #expect(PointMCPProtocol.serverInstructions.contains("get_active_tab"))
         #expect(PointMCPProtocol.serverInstructions.contains("this page"))
     }

@@ -112,7 +112,7 @@ public enum PointMCPRelaySettings {
     }
 }
 
-/// Remote MCP connector integration metadata for mainstream AI web apps.
+/// Remote MCP connector integration metadata for supported AI web apps (Claude, ChatGPT, Gemini).
 public struct PointMCPProviderDescriptor: Equatable, Sendable {
     public let provider: SideAppAIProvider
     public let connectorSettingsURL: URL
@@ -125,7 +125,7 @@ public struct PointMCPProviderDescriptor: Equatable, Sendable {
         case .claude:
             PointMCPProviderDescriptor(
                 provider: .claude,
-                connectorSettingsURL: URL(string: "https://claude.ai/settings/connectors")!,
+                connectorSettingsURL: URL(string: "https://claude.ai/plugins/yours")!,
                 connectorName: "Point",
                 setupHintKey: "mcp_hint_claude",
                 hasCaveatNote: false
@@ -133,25 +133,9 @@ public struct PointMCPProviderDescriptor: Equatable, Sendable {
         case .chatgpt:
             PointMCPProviderDescriptor(
                 provider: .chatgpt,
-                connectorSettingsURL: URL(string: "https://chatgpt.com/#settings/Apps")!,
+                connectorSettingsURL: URL(string: "https://chatgpt.com/plugins")!,
                 connectorName: "Point",
                 setupHintKey: "mcp_hint_chatgpt",
-                hasCaveatNote: false
-            )
-        case .perplexity:
-            PointMCPProviderDescriptor(
-                provider: .perplexity,
-                connectorSettingsURL: URL(string: "https://www.perplexity.ai/")!,
-                connectorName: "Point",
-                setupHintKey: "mcp_hint_perplexity",
-                hasCaveatNote: false
-            )
-        case .mistral:
-            PointMCPProviderDescriptor(
-                provider: .mistral,
-                connectorSettingsURL: URL(string: "https://chat.mistral.ai/")!,
-                connectorName: "Point",
-                setupHintKey: "mcp_hint_mistral",
                 hasCaveatNote: false
             )
         case .gemini:
@@ -162,8 +146,6 @@ public struct PointMCPProviderDescriptor: Equatable, Sendable {
                 setupHintKey: "mcp_hint_gemini",
                 hasCaveatNote: true
             )
-        case .deepseek, .grok, .copilot:
-            nil
         }
     }
 }

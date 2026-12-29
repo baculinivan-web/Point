@@ -10,16 +10,11 @@ public struct SideAppID: Hashable, Codable, Sendable, Identifiable {
     }
 }
 
-/// Popular AI chatbots recognized inside Side Apps for automatic page-context transfer.
+/// Popular AI chatbots recognized inside Side Apps for Remote MCP integration.
 public enum SideAppAIProvider: String, Codable, CaseIterable, Sendable, Identifiable {
     case chatgpt
     case gemini
     case claude
-    case perplexity
-    case deepseek
-    case grok
-    case mistral
-    case copilot
 
     public var id: String { rawValue }
 
@@ -28,11 +23,6 @@ public enum SideAppAIProvider: String, Codable, CaseIterable, Sendable, Identifi
         case .chatgpt: "ChatGPT"
         case .gemini: "Gemini"
         case .claude: "Claude"
-        case .perplexity: "Perplexity"
-        case .deepseek: "DeepSeek"
-        case .grok: "Grok"
-        case .mistral: "Le Chat"
-        case .copilot: "Copilot"
         }
     }
 
@@ -41,11 +31,6 @@ public enum SideAppAIProvider: String, Codable, CaseIterable, Sendable, Identifi
         case .chatgpt: URL(string: "https://chatgpt.com")!
         case .gemini: URL(string: "https://gemini.google.com/app")!
         case .claude: URL(string: "https://claude.ai/new")!
-        case .perplexity: URL(string: "https://www.perplexity.ai")!
-        case .deepseek: URL(string: "https://chat.deepseek.com")!
-        case .grok: URL(string: "https://grok.com")!
-        case .mistral: URL(string: "https://chat.mistral.ai")!
-        case .copilot: URL(string: "https://copilot.microsoft.com")!
         }
     }
 
@@ -54,73 +39,6 @@ public enum SideAppAIProvider: String, Codable, CaseIterable, Sendable, Identifi
         case .chatgpt: "bubble.left.and.text.bubble.right.fill"
         case .gemini: "sparkles"
         case .claude: "sun.max.fill"
-        case .perplexity: "magnifyingglass.circle.fill"
-        case .deepseek: "brain.head.profile"
-        case .grok: "bolt.circle.fill"
-        case .mistral: "wind"
-        case .copilot: "paperplane.circle.fill"
-        }
-    }
-
-    /// Ordered CSS selectors targeting the prompt composer for each provider.
-    /// Generic fallbacks are evaluated automatically if none of these match.
-    public var primaryComposerSelectors: [String] {
-        switch self {
-        case .chatgpt:
-            [
-                "#prompt-textarea",
-                "div.ProseMirror[contenteditable='true']",
-                "div[contenteditable='true'][data-virtualkeyboard='true']",
-                "form textarea"
-            ]
-        case .gemini:
-            [
-                "rich-textarea .ql-editor[contenteditable='true']",
-                ".ql-editor[contenteditable='true']",
-                "rich-textarea div[contenteditable='true']",
-                "div[contenteditable='true'][role='textbox']"
-            ]
-        case .claude:
-            [
-                "div.ProseMirror[contenteditable='true']",
-                "[data-testid='chat-input']",
-                "fieldset div[contenteditable='true']",
-                "div[contenteditable='true'][role='textbox']"
-            ]
-        case .perplexity:
-            [
-                "#ask-input",
-                "div[contenteditable='true'][role='textbox']",
-                "textarea[placeholder]",
-                "textarea"
-            ]
-        case .deepseek:
-            [
-                "#chat-input",
-                "textarea[id*='chat']",
-                "textarea"
-            ]
-        case .grok:
-            [
-                "div.ProseMirror[contenteditable='true']",
-                "form textarea",
-                "textarea",
-                "div[contenteditable='true'][role='textbox']"
-            ]
-        case .mistral:
-            [
-                "div.ProseMirror[contenteditable='true']",
-                "form textarea",
-                "textarea",
-                "div[contenteditable='true'][role='textbox']"
-            ]
-        case .copilot:
-            [
-                "#userInput",
-                "textarea[name='searchbox']",
-                "textarea",
-                "div[contenteditable='true'][role='textbox']"
-            ]
         }
     }
 
@@ -142,21 +60,6 @@ public enum SideAppAIProvider: String, Codable, CaseIterable, Sendable, Identifi
         }
         if host == "claude.ai" {
             return .claude
-        }
-        if host == "perplexity.ai" {
-            return .perplexity
-        }
-        if host == "chat.deepseek.com" {
-            return .deepseek
-        }
-        if host == "grok.com" {
-            return .grok
-        }
-        if host == "chat.mistral.ai" {
-            return .mistral
-        }
-        if host == "copilot.microsoft.com" {
-            return .copilot
         }
         return nil
     }
@@ -183,7 +86,7 @@ public struct SideAppPreset: Identifiable, Equatable, Sendable {
         self.aiProvider = aiProvider ?? SideAppAIProvider.detect(for: url)
     }
 
-    /// Built-in Side Apps shown on first launch.
+    /// Built-in AI Side App presets.
     public static let defaultApps: [SideAppPreset] = [
         SideAppPreset(
             id: "chatgpt",
@@ -205,46 +108,11 @@ public struct SideAppPreset: Identifiable, Equatable, Sendable {
             url: SideAppAIProvider.claude.defaultURL,
             symbolName: SideAppAIProvider.claude.symbolName,
             aiProvider: .claude
-        ),
-        SideAppPreset(
-            id: "perplexity",
-            title: SideAppAIProvider.perplexity.displayName,
-            url: SideAppAIProvider.perplexity.defaultURL,
-            symbolName: SideAppAIProvider.perplexity.symbolName,
-            aiProvider: .perplexity
         )
     ]
 
-    /// Full quick-add catalog offered in the Add Side App popover.
+    /// Full quick-add catalog offered in Side App Settings (Claude, ChatGPT, Gemini + non-AI web apps).
     public static let catalog: [SideAppPreset] = defaultApps + [
-        SideAppPreset(
-            id: "deepseek",
-            title: SideAppAIProvider.deepseek.displayName,
-            url: SideAppAIProvider.deepseek.defaultURL,
-            symbolName: SideAppAIProvider.deepseek.symbolName,
-            aiProvider: .deepseek
-        ),
-        SideAppPreset(
-            id: "grok",
-            title: SideAppAIProvider.grok.displayName,
-            url: SideAppAIProvider.grok.defaultURL,
-            symbolName: SideAppAIProvider.grok.symbolName,
-            aiProvider: .grok
-        ),
-        SideAppPreset(
-            id: "mistral",
-            title: SideAppAIProvider.mistral.displayName,
-            url: SideAppAIProvider.mistral.defaultURL,
-            symbolName: SideAppAIProvider.mistral.symbolName,
-            aiProvider: .mistral
-        ),
-        SideAppPreset(
-            id: "copilot",
-            title: SideAppAIProvider.copilot.displayName,
-            url: SideAppAIProvider.copilot.defaultURL,
-            symbolName: SideAppAIProvider.copilot.symbolName,
-            aiProvider: .copilot
-        ),
         SideAppPreset(
             id: "telegram",
             title: "Telegram",

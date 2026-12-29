@@ -518,7 +518,7 @@ public final class PointMCPService {
         }
     }
 
-    /// One-click auto-connect for supported Remote MCP AI providers (Claude, ChatGPT, Perplexity, Mistral, Gemini).
+    /// One-click auto-connect for supported Remote MCP AI providers (Claude, ChatGPT, Gemini).
     public func connectToSelectedAI(
         in model: BrowserWindowModel,
         pasteboard: NSPasteboard = .general
