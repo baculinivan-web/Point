@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.5.5 — Side Apps and Remote MCP AI Integration
+
+- Added a configurable full-bleed **Side App** pane toggled via the sidebar header, top tab bar button, or `⌥⌘A`, with all configuration managed cleanly in Settings → Side App (presets for ChatGPT, Gemini, Claude, Telegram, Notion, Google Translate, Linear, or any custom URL).
+- Integrated Side Apps with the Point 0.5.0 **Glass Window Frame** and horizontal Top Tab Bar (`Regular` and `Minimal`): opening a Side App automatically enables the glass window frame and 8pt divider with a resizable handle, restoring the previous window frame state on close.
+- Added full file download support from Side Apps (`http`/`https`/`blob:`/`data:`, including `<a download>` and `target="_blank" download`).
+- Added a built-in **Point MCP Server** (Streamable HTTP / JSON-RPC 2.0 with 12 browser tools for Spaces, folders, tabs, active tab lookup, and cleaned readable page extraction) connected through a zero-telemetry Cloudflare Workers WebSocket relay (`mcp-relay/`) with Keychain-stored 256-bit capability URLs and instant link reset.
+- Added one-click Remote MCP auto-connect for ChatGPT, Claude, and Gemini with a translucent Metal connecting overlay, shimmer status text, click-to-reveal, success transition into the chat home page, and actionable guidance on manual fallback or error.
+- Updated the bundle version to `0.5.5` (`55`).
+
 ## 0.5.0 — Horizontal Tabs, Glass Window Frame, and Native Liquid Glass Polish
 
 - Added optional horizontal tabs alongside the vertical sidebar in Settings → Appearance (Regular two-row and Minimal single-row modes), with full support for pinned tabs, recursive inline nested folders, Split View capsules, Spaces switcher, horizontal drag-and-drop (reorder, split, detach to new window), middle-click close, mouse-wheel horizontal scrolling, keyboard shortcuts (`⌥⌘S`, `⌥⌘←`/`⌥⌘→`, `⌘1`–`⌘9`), and a keyboard-driven All Tabs search popover.
