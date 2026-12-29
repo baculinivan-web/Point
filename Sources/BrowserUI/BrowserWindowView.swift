@@ -373,12 +373,12 @@ public struct BrowserWindowView: View {
         }
         .focusedSceneValue(\.browserWindowModel, model)
         .animation(
-            reduceMotion ? nil : .easeInOut(duration: 0.22),
+            reduceMotion ? nil : .timingCurve(0.22, 1.0, 0.36, 1.0, duration: 0.28),
             value: model.isSidebarVisible
         )
         .animation(
-            reduceMotion ? nil : .easeInOut(duration: 0.20),
-            value: model.isTopBarVisible
+            reduceMotion ? nil : .timingCurve(0.22, 1.0, 0.36, 1.0, duration: 0.28),
+            value: model.sidebarMode
         )
         .animation(
             reduceMotion ? nil : .easeInOut(duration: 0.20),
@@ -389,9 +389,14 @@ public struct BrowserWindowView: View {
             value: model.horizontalTabBarStyle
         )
         .animation(
-            reduceMotion ? nil : .easeInOut(duration: 0.20),
+            reduceMotion ? nil : .timingCurve(0.22, 1.0, 0.36, 1.0, duration: 0.28),
             value: model.isGlassWindowFrameActive
         )
+        .onChange(of: model.sidebarMode) { _, mode in
+            if mode == .pinned {
+                hideTask?.cancel()
+            }
+        }
         .animation(reduceMotion ? nil : .easeOut(duration: 0.14), value: model.isOmniboxPresented)
         .animation(reduceMotion ? nil : .easeOut(duration: 0.14), value: model.mediaPermissionPrompt?.id)
         .animation(reduceMotion ? nil : .easeOut(duration: 0.14), value: model.isSitePermissionsPresented)
@@ -1544,6 +1549,7 @@ private struct WindowAccessor: NSViewRepresentable {
         private var baseTitlebarHeight: CGFloat?
         private var measuredButtonPitch: CGFloat?
         private var isApplyingTrafficLights = false
+        private var isAnimatingTrafficLights = false
         private var isRelayoutScheduled = false
         private var lastAppliedShowsTrafficLights: Bool?
         private var lastAppliedTabBarLayout: TabBarLayout?
@@ -1589,12 +1595,18 @@ private struct WindowAccessor: NSViewRepresentable {
             }
 
             guard configChanged else { return }
+            let shouldAnimateTrafficLights = !windowChanged
+                && lastAppliedShowsTrafficLights == true
+                && showsTrafficLights
+                && (lastAppliedIsFloatingChrome != isFloatingChrome
+                    || lastAppliedTabBarLayout != tabBarLayout
+                    || lastAppliedHorizontalStyle != horizontalTabBarStyle)
             lastAppliedShowsTrafficLights = showsTrafficLights
             lastAppliedTabBarLayout = tabBarLayout
             lastAppliedHorizontalStyle = horizontalTabBarStyle
             lastAppliedIsFloatingChrome = isFloatingChrome
             lastAppliedIsPrivate = isPrivate
-            applyWindowConfiguration()
+            applyWindowConfiguration(animateTrafficLights: shouldAnimateTrafficLights)
             if windowChanged {
                 scheduleTrafficLightRelayout()
             }
@@ -1649,14 +1661,15 @@ private struct WindowAccessor: NSViewRepresentable {
         }
 
         @objc private func windowLayoutDidChange(_ notification: Notification) {
-            applyWindowConfiguration()
+            isAnimatingTrafficLights = false
+            applyWindowConfiguration(animateTrafficLights: false)
             if notification.name == NSWindow.didExitFullScreenNotification {
                 scheduleTrafficLightRelayout()
             }
         }
 
         @objc private func trafficLightFrameDidChange(_ notification: Notification) {
-            guard !isApplyingTrafficLights else { return }
+            guard !isApplyingTrafficLights, !isAnimatingTrafficLights else { return }
             scheduleTrafficLightRelayout()
         }
 
@@ -1666,11 +1679,11 @@ private struct WindowAccessor: NSViewRepresentable {
             DispatchQueue.main.async { [weak self] in
                 guard let self else { return }
                 self.isRelayoutScheduled = false
-                self.applyTrafficLightsLayout()
+                self.applyTrafficLightsLayout(animated: false)
             }
         }
 
-        private func applyWindowConfiguration() {
+        private func applyWindowConfiguration(animateTrafficLights: Bool = false) {
             guard let window else { return }
             window.titleVisibility = .hidden
             window.titlebarAppearsTransparent = true
@@ -1692,10 +1705,10 @@ private struct WindowAccessor: NSViewRepresentable {
             }
 
             observeCloseButtonIfNeeded(in: window)
-            applyTrafficLightsLayout()
+            applyTrafficLightsLayout(animated: animateTrafficLights)
         }
 
-        private func applyTrafficLightsLayout() {
+        private func applyTrafficLightsLayout(animated: Bool) {
             guard let window, !isApplyingTrafficLights else { return }
             isApplyingTrafficLights = true
             defer { isApplyingTrafficLights = false }
@@ -1718,37 +1731,75 @@ private struct WindowAccessor: NSViewRepresentable {
             let pitch = measuredButtonPitch ?? WindowTrafficLightLayout.defaultButtonPitch
 
             if let titlebarView = buttons[0].superview,
-               let titlebarContainer = titlebarView.superview {
+               let titlebarContainer = titlebarView.superview,
+               !isFullScreen {
                 if baseTitlebarHeight == nil, titlebarContainer.frame.height > 0 {
                     baseTitlebarHeight = titlebarContainer.frame.height
                 }
-                if !isFullScreen {
-                    let layout = WindowTrafficLightLayout.metrics(
-                        tabBarLayout: tabBarLayout,
-                        horizontalStyle: horizontalTabBarStyle,
-                        isFloatingChrome: isFloatingChrome
+                let layout = WindowTrafficLightLayout.metrics(
+                    tabBarLayout: tabBarLayout,
+                    horizontalStyle: horizontalTabBarStyle,
+                    isFloatingChrome: isFloatingChrome
+                )
+                let baseHeight = baseTitlebarHeight ?? titlebarContainer.frame.height
+                let targetHeight = showsTrafficLights
+                    ? layout.requiredTitlebarHeight(
+                        baseHeight: baseHeight,
+                        buttonHeight: buttons[0].frame.height
                     )
-                    let baseHeight = baseTitlebarHeight ?? titlebarContainer.frame.height
-                    let targetHeight = showsTrafficLights
-                        ? layout.requiredTitlebarHeight(
-                            baseHeight: baseHeight,
-                            buttonHeight: buttons[0].frame.height
-                        )
-                        : baseHeight
-                    if abs(titlebarContainer.frame.height - targetHeight) > 0.5,
-                       let themeFrame = titlebarContainer.superview {
-                        let newY = themeFrame.isFlipped
-                            ? 0
-                            : themeFrame.bounds.height - targetHeight
-                        titlebarContainer.frame = NSRect(
-                            x: titlebarContainer.frame.origin.x,
-                            y: newY,
-                            width: titlebarContainer.frame.width,
-                            height: targetHeight
-                        )
-                        titlebarView.frame = titlebarContainer.bounds
-                    }
+                    : baseHeight
 
+                let shouldAnimate = animated
+                    && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+
+                if shouldAnimate {
+                    let currentHeight = titlebarContainer.frame.height
+                    let workingHeight = max(currentHeight, targetHeight)
+                    if abs(workingHeight - currentHeight) > 0.5 {
+                        resizeTitlebar(
+                            titlebarContainer,
+                            titlebarView: titlebarView,
+                            toHeight: workingHeight,
+                            preservingScreenPositionsOf: buttons
+                        )
+                    }
+                    let targetOrigins = buttons.enumerated().map { index, button in
+                        layout.origin(
+                            forButtonIndex: index,
+                            buttonSize: button.frame.size,
+                            buttonPitch: pitch,
+                            superviewHeight: titlebarView.bounds.height,
+                            isSuperviewFlipped: titlebarView.isFlipped
+                        )
+                    }
+                    isAnimatingTrafficLights = true
+                    NSAnimationContext.runAnimationGroup { context in
+                        context.duration = 0.28
+                        context.timingFunction = CAMediaTimingFunction(
+                            controlPoints: 0.22, 1.0, 0.36, 1.0
+                        )
+                        context.allowsImplicitAnimation = true
+                        for (button, origin) in zip(buttons, targetOrigins) {
+                            if button.frame.origin != origin {
+                                button.animator().setFrameOrigin(origin)
+                            }
+                        }
+                    } completionHandler: { [weak self] in
+                        Task { @MainActor [weak self] in
+                            guard let self else { return }
+                            self.isAnimatingTrafficLights = false
+                            self.applyTrafficLightsLayout(animated: false)
+                        }
+                    }
+                } else {
+                    if abs(titlebarContainer.frame.height - targetHeight) > 0.5 {
+                        resizeTitlebar(
+                            titlebarContainer,
+                            titlebarView: titlebarView,
+                            toHeight: targetHeight,
+                            preservingScreenPositionsOf: nil
+                        )
+                    }
                     for (index, button) in buttons.enumerated() {
                         let targetOrigin = layout.origin(
                             forButtonIndex: index,
@@ -1767,6 +1818,33 @@ private struct WindowAccessor: NSViewRepresentable {
             // In full screen AppKit owns the traffic-light reveal on top-edge hover.
             for button in buttons {
                 button.isHidden = isFullScreen ? false : !showsTrafficLights
+            }
+        }
+
+        private func resizeTitlebar(
+            _ titlebarContainer: NSView,
+            titlebarView: NSView,
+            toHeight targetHeight: CGFloat,
+            preservingScreenPositionsOf buttons: [NSButton]?
+        ) {
+            guard let themeFrame = titlebarContainer.superview else { return }
+            let deltaHeight = targetHeight - titlebarContainer.frame.height
+            let newY = themeFrame.isFlipped
+                ? 0
+                : themeFrame.bounds.height - targetHeight
+            titlebarContainer.frame = NSRect(
+                x: titlebarContainer.frame.origin.x,
+                y: newY,
+                width: titlebarContainer.frame.width,
+                height: targetHeight
+            )
+            titlebarView.frame = titlebarContainer.bounds
+            if let buttons, !titlebarView.isFlipped, abs(deltaHeight) > 0.01 {
+                for button in buttons {
+                    button.setFrameOrigin(
+                        NSPoint(x: button.frame.origin.x, y: button.frame.origin.y + deltaHeight)
+                    )
+                }
             }
         }
     }

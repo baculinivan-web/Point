@@ -28,32 +28,40 @@ struct SidebarView: View {
         )
     }
 
+    private var isFloating: Bool {
+        model.sidebarMode == .autoHide
+    }
+
+    private var showsOwnBackdrop: Bool {
+        isFloating || !model.isGlassWindowFrameActive
+    }
+
     var body: some View {
-        Group {
-            if model.sidebarMode == .pinned {
-                sidebarBase
-                    .background {
-                        if !model.showsGlassWindowFrame {
-                            Color.clear
-                                .browserTintedGlass(tint: Color.accentColor.opacity(0.05))
-                                .background {
-                                    if isFullScreen, !reduceTransparency {
-                                        FullScreenPanelBackdropView()
-                                    }
-                                }
-                        }
+        let cornerRadius: CGFloat = isFloating ? 20 : 0
+
+        sidebarBase
+            .background {
+                ZStack {
+                    if isFullScreen, !reduceTransparency, !isFloating, !model.isGlassWindowFrameActive {
+                        FullScreenPanelBackdropView()
                     }
-                    .contentShape(Rectangle())
-            } else {
-                sidebarBase
-                    .browserGlassSurface(cornerRadius: 20)
-                    .shadow(color: .black.opacity(0.16), radius: 24, x: 6, y: 8)
-                    .contentShape(
-                        RoundedRectangle(cornerRadius: 20, style: .continuous)
-                    )
+                    Color.clear
+                        .browserTintedGlass(
+                            cornerRadius: cornerRadius,
+                            tint: isFloating ? nil : Color.accentColor.opacity(0.05)
+                        )
+                }
+                .opacity(showsOwnBackdrop ? 1 : 0)
             }
-        }
-        .simultaneousGesture(sidebarReorderGesture)
+            .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
+            .shadow(
+                color: .black.opacity(isFloating ? 0.16 : 0),
+                radius: isFloating ? 24 : 0,
+                x: isFloating ? 6 : 0,
+                y: isFloating ? 8 : 0
+            )
+            .contentShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
+            .simultaneousGesture(sidebarReorderGesture)
     }
 
     private var sidebarBase: some View {
