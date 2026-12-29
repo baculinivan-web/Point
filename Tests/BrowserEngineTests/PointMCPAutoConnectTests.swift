@@ -17,6 +17,7 @@ struct PointMCPAutoConnectTests {
         <!doctype html>
         <html><body>
           <h1>Connectors</h1>
+          <ul id="connector-list"></ul>
           <button id="open-btn" type="button">Add custom connector</button>
           <div id="modal" role="dialog" style="display:none;">
             <label for="c-name">Connector name</label>
@@ -31,10 +32,13 @@ struct PointMCPAutoConnectTests {
               document.getElementById('modal').style.display = 'block';
             });
             document.getElementById('submit-btn').addEventListener('click', () => {
-              window.__submitted = {
-                name: document.getElementById('c-name').value,
-                url: document.getElementById('c-url').value
-              };
+              const name = document.getElementById('c-name').value;
+              const url = document.getElementById('c-url').value;
+              window.__submitted = { name, url };
+              document.getElementById('modal').style.display = 'none';
+              const li = document.createElement('li');
+              li.textContent = name;
+              document.getElementById('connector-list').appendChild(li);
             });
           </script>
         </body></html>
@@ -42,8 +46,8 @@ struct PointMCPAutoConnectTests {
         try await loadHTML(html, baseURL: URL(string: "https://claude.ai/settings/connectors")!, in: session.webView)
 
         let mcpURL = URL(string: "https://relay.point.dev/m/" + String(repeating: "a", count: 43))!
-        let status = await session.runMCPAutoConnect(provider: .claude, mcpURL: mcpURL, timeoutMilliseconds: 2_000)
-        #expect(status == .connected)
+        let status = await session.runMCPAutoConnect(provider: .claude, mcpURL: mcpURL, timeoutMilliseconds: 2_500)
+        #expect(status == .connected(verified: true))
 
         let submittedName = try await session.webView.evaluateJavaScript("window.__submitted?.name") as? String
         let submittedURL = try await session.webView.evaluateJavaScript("window.__submitted?.url") as? String
@@ -60,6 +64,7 @@ struct PointMCPAutoConnectTests {
         let html = """
         <!doctype html>
         <html><body>
+          <ul id="plugin-list"></ul>
           <button id="add-btn" type="button" data-testid="list-add" aria-label="Add">+</button>
           <div id="menu" style="display:none;">
             <div role="menuitem" data-testid="plugins-add-connector">Add custom connector</div>
@@ -91,10 +96,13 @@ struct PointMCPAutoConnectTests {
               }, 80);
             });
             document.getElementById('finish-btn').addEventListener('click', () => {
-              window.__wizard = {
-                url: document.getElementById('c-url').value,
-                name: document.getElementById('c-name').value
-              };
+              const url = document.getElementById('c-url').value;
+              const name = document.getElementById('c-name').value;
+              window.__wizard = { url, name };
+              document.getElementById('modal').style.display = 'none';
+              const li = document.createElement('li');
+              li.textContent = name;
+              document.getElementById('plugin-list').appendChild(li);
             });
           </script>
         </body></html>
@@ -103,7 +111,7 @@ struct PointMCPAutoConnectTests {
 
         let mcpURL = URL(string: "https://relay.point.dev/m/" + String(repeating: "c", count: 43))!
         let status = await session.runMCPAutoConnect(provider: .claude, mcpURL: mcpURL, timeoutMilliseconds: 2_500)
-        #expect(status == .connected)
+        #expect(status == .connected(verified: true))
 
         let submittedURL = try await session.webView.evaluateJavaScript("window.__wizard?.url") as? String
         let submittedName = try await session.webView.evaluateJavaScript("window.__wizard?.name") as? String
@@ -111,7 +119,7 @@ struct PointMCPAutoConnectTests {
         #expect(submittedName == "Point")
     }
 
-    @Test("Detects existing Point connector, pauses for consent checkboxes, and falls back gracefully")
+    @Test("Detects existing Point connector, reports connection errors without false success, and falls back gracefully")
     func duplicateConsentAndFallback() async throws {
         let session = WebEngineSession(tabID: TabID(), websiteDataStore: .nonPersistent(), isSideApp: true)
         defer { session.invalidate() }
@@ -127,23 +135,30 @@ struct PointMCPAutoConnectTests {
         let dupStatus = await session.runMCPAutoConnect(provider: .claude, mcpURL: mcpURL, timeoutMilliseconds: 1_500)
         #expect(dupStatus == .alreadyConnected)
 
-        // 2. Unchecked consent checkbox -> fills form & returns awaitingConfirmation
-        let consentHTML = """
+        // 2. Connection error returned by provider after submit -> fallbackNeeded("connection_error"), NOT connected
+        let errorHTML = """
         <!doctype html>
         <html><body>
-          <div role="dialog">
+          <div role="dialog" style="width:400px;height:300px;">
             <input id="name" placeholder="App name" style="width:240px;height:30px;">
             <input id="url" type="url" placeholder="MCP server URL" style="width:240px;height:30px;">
             <label><input id="trust" type="checkbox" style="width:20px;height:20px;"> I trust this connector</label>
-            <button type="submit">Create</button>
+            <button id="create-btn" type="submit">Create</button>
+            <div id="err" role="alert" style="display:none;width:240px;height:24px;">Failed to connect to MCP server</div>
           </div>
+          <script>
+            document.getElementById('create-btn').addEventListener('click', (e) => {
+              e.preventDefault();
+              document.getElementById('err').style.display = 'block';
+            });
+          </script>
         </body></html>
         """
-        try await loadHTML(consentHTML, baseURL: URL(string: "https://chatgpt.com/#settings/Connectors")!, in: session.webView)
-        let consentStatus = await session.runMCPAutoConnect(provider: .chatgpt, mcpURL: mcpURL, timeoutMilliseconds: 1_500)
-        #expect(consentStatus == .awaitingConfirmation)
-        let filledURL = try await session.webView.evaluateJavaScript("document.getElementById('url').value") as? String
-        #expect(filledURL == mcpURL.absoluteString)
+        try await loadHTML(errorHTML, baseURL: URL(string: "https://chatgpt.com/plugins")!, in: session.webView)
+        let errorStatus = await session.runMCPAutoConnect(provider: .chatgpt, mcpURL: mcpURL, timeoutMilliseconds: 1_500)
+        #expect(errorStatus == .fallbackNeeded(reason: "connection_error"))
+        let trustChecked = try await session.webView.evaluateJavaScript("document.getElementById('trust').checked") as? Bool
+        #expect(trustChecked == true)
 
         // 3. Unrecognized page -> soft fallbackNeeded
         let unknownHTML = "<!doctype html><html><body><p>Sign in required</p></body></html>"
@@ -255,11 +270,12 @@ struct PointMCPAutoConnectTests {
         session.webView.frame = CGRect(x: 0, y: 0, width: 640, height: 720)
         let mcpURL = URL(string: "https://relay.point.dev/m/" + String(repeating: "z", count: 43))!
 
-        // 1. Live ChatGPT /plugins flow: search bar + Add dropdown -> Add custom MCP server -> modal with file input, Name, Description, URL, Auth select, Consent checkbox.
+        // 1. Live ChatGPT /plugins flow: search bar + Add dropdown -> Add custom MCP server -> modal with file input, Name, Description, URL, Auth select, Consent checkbox -> Submit -> 2nd confirmation modal ("Подключить") -> verified in DOM.
         let chatGPTPluginsHTML = """
         <!doctype html>
         <html><body>
           <input id="search-box" type="text" placeholder="Search plugins" style="width:300px;height:30px;">
+          <ul id="installed-plugins"></ul>
           <button id="add-trigger" type="button" aria-label="Add">Add</button>
           <div id="dropdown" style="display:none;">
             <div role="menuitem" id="add-mcp-item">Add custom MCP server</div>
@@ -274,9 +290,15 @@ struct PointMCPAutoConnectTests {
               <option value="NONE">No authentication</option>
             </select>
             <button id="consent" type="button" role="checkbox" aria-checked="false" style="width:20px;height:20px;"></button>
-            <button id="confirm-create" type="submit">Create as a plugin</button>
+            <button id="confirm-create" type="submit" disabled>Create as a plugin</button>
+          </div>
+          <div id="second-dialog" role="dialog" style="display:none;width:400px;height:220px;">
+            <h2>Подключить Point</h2>
+            <button id="cancel-second" type="button">Отмена</button>
+            <button id="second-connect" type="button">Подключить</button>
           </div>
           <script>
+            window.__secondConnected = false;
             document.getElementById('add-trigger').addEventListener('pointerdown', () => {
               document.getElementById('dropdown').style.display = 'block';
             });
@@ -284,21 +306,42 @@ struct PointMCPAutoConnectTests {
               document.getElementById('dropdown').style.display = 'none';
               document.getElementById('create-dialog').style.display = 'block';
             });
+            document.getElementById('consent').addEventListener('click', (e) => {
+              const next = e.currentTarget.getAttribute('aria-checked') !== 'true';
+              e.currentTarget.setAttribute('aria-checked', next ? 'true' : 'false');
+              document.getElementById('confirm-create').disabled = !next;
+            });
+            document.getElementById('confirm-create').addEventListener('click', (e) => {
+              e.preventDefault();
+              document.getElementById('create-dialog').style.display = 'none';
+              setTimeout(() => {
+                document.getElementById('second-dialog').style.display = 'block';
+              }, 200);
+            });
+            document.getElementById('second-connect').addEventListener('click', () => {
+              window.__secondConnected = true;
+              document.getElementById('second-dialog').style.display = 'none';
+              const li = document.createElement('li');
+              li.textContent = document.getElementById('app-name').value;
+              document.getElementById('installed-plugins').appendChild(li);
+            });
           </script>
         </body></html>
         """
         try await loadHTML(chatGPTPluginsHTML, baseURL: URL(string: "https://chatgpt.com/plugins")!, in: session.webView)
-        let status = await session.runMCPAutoConnect(provider: .chatgpt, mcpURL: mcpURL, timeoutMilliseconds: 2_000)
-        #expect(status == .awaitingConfirmation)
+        let status = await session.runMCPAutoConnect(provider: .chatgpt, mcpURL: mcpURL, timeoutMilliseconds: 3_000)
+        #expect(status == .connected(verified: true))
 
         let searchVal = try await session.webView.evaluateJavaScript("document.getElementById('search-box').value") as? String
         let createdName = try await session.webView.evaluateJavaScript("document.getElementById('app-name').value") as? String
         let createdURL = try await session.webView.evaluateJavaScript("document.getElementById('app-url').value") as? String
         let authVal = try await session.webView.evaluateJavaScript("document.getElementById('app-auth').value") as? String
+        let secondConnected = try await session.webView.evaluateJavaScript("window.__secondConnected") as? Bool
         #expect(searchVal == "")
         #expect(createdName == "Point")
         #expect(createdURL == mcpURL.absoluteString)
         #expect(authVal == "NONE")
+        #expect(secondConnected == true)
 
         // 2. When auto-click falls back, opening the connector modal manually still triggers the MutationObserver auto-filler.
         let manualHTML = """

@@ -7,6 +7,9 @@ import Observation
 /// Handles MCP Streamable HTTP JSON-RPC 2.0 requests against an active standard `BrowserWindowModel`.
 @MainActor
 public final class PointMCPServer {
+    /// Incremented whenever a remote AI client completes an MCP `initialize`, `notifications/initialized`, or `tools/list` request.
+    public private(set) var handshakeCount: Int = 0
+
     public init() {}
 
     public func handleJSONRPC(
@@ -28,7 +31,11 @@ public final class PointMCPServer {
 
         // JSON-RPC notifications have no `id` and expect 202 Accepted with empty body.
         if requestID == nil {
-            if method == "notifications/initialized" || method == "notifications/cancelled" {
+            if method == "notifications/initialized" {
+                handshakeCount += 1
+                return PointMCPRelayReply(status: 202, contentType: nil, body: "")
+            }
+            if method == "notifications/cancelled" {
                 return PointMCPRelayReply(status: 202, contentType: nil, body: "")
             }
             return PointMCPRelayReply(status: 202, contentType: nil, body: "")
@@ -36,6 +43,7 @@ public final class PointMCPServer {
 
         switch method {
         case "initialize":
+            handshakeCount += 1
             let requestedVersion = params["protocolVersion"] as? String
             let negotiatedVersion = requestedVersion.flatMap {
                 PointMCPProtocol.supportedProtocolVersions.contains($0) ? $0 : nil
@@ -57,6 +65,7 @@ public final class PointMCPServer {
             return successReply(id: requestID, result: [:])
 
         case "tools/list":
+            handshakeCount += 1
             return successReply(
                 id: requestID,
                 result: ["tools": PointMCPProtocol.toolDefinitions]
@@ -548,6 +557,7 @@ public final class PointMCPService {
         model.openSideApp()
         let engine = model.ensureSideAppEngine(for: model.sideApp)
         let baselineFinishCount = engine.navigationFinishCount
+        let handshakeBaseline = server.handshakeCount
         engine.load(descriptor.connectorSettingsURL)
 
         autoConnectTask = Task { @MainActor [weak self, weak model, weak engine] in
@@ -561,6 +571,13 @@ public final class PointMCPService {
             )
             guard !Task.isCancelled, let self, let model else { return }
 
+            // Ensure the relay WebSocket is online before the AI provider probes our MCP endpoint.
+            let relayWaitStart = ContinuousClock.now
+            while !self.connectionState.isConnected && relayWaitStart.duration(to: .now) < .seconds(3) {
+                try? await Task.sleep(for: .milliseconds(100))
+                guard !Task.isCancelled else { return }
+            }
+
             self.lastAutoConnectMessage = BrowserLocalization.string(
                 "mcp_autoconnect_configuring",
                 provider.displayName
@@ -569,7 +586,7 @@ public final class PointMCPService {
             var status = await engine.runMCPAutoConnect(
                 provider: provider,
                 mcpURL: mcpURL,
-                timeoutMilliseconds: 10_000
+                timeoutMilliseconds: 20_000
             )
 
             // If a late redirect cancelled JS evaluation mid-flight, wait for the redirected page and retry once.
@@ -584,20 +601,38 @@ public final class PointMCPService {
                 status = await engine.runMCPAutoConnect(
                     provider: provider,
                     mcpURL: mcpURL,
-                    timeoutMilliseconds: 10_000
+                    timeoutMilliseconds: 20_000
                 )
             }
 
             guard !Task.isCancelled else { return }
             switch status {
-            case .connected:
-                let message = BrowserLocalization.string("mcp_autoconnect_done", provider.displayName)
-                self.lastAutoConnectMessage = message
-                model.showToast(message)
+            case .connected(let domVerified):
+                if !domVerified && self.server.handshakeCount == handshakeBaseline {
+                    let confirmWaitStart = ContinuousClock.now
+                    while self.server.handshakeCount == handshakeBaseline
+                        && confirmWaitStart.duration(to: .now) < .seconds(2) {
+                        try? await Task.sleep(for: .milliseconds(150))
+                        guard !Task.isCancelled else { return }
+                    }
+                }
+                let confirmed = domVerified || self.server.handshakeCount > handshakeBaseline
+                if confirmed {
+                    let message = BrowserLocalization.string("mcp_autoconnect_done", provider.displayName)
+                    self.lastAutoConnectMessage = message
+                    model.showToast(message)
+                    engine.load(provider.defaultURL)
+                } else {
+                    _ = self.copyCapabilityURL(to: pasteboard)
+                    let message = BrowserLocalization.string("mcp_autoconnect_confirm", provider.displayName)
+                    self.lastAutoConnectMessage = message
+                    model.showToast(message)
+                }
             case .alreadyConnected:
                 let message = BrowserLocalization.string("mcp_autoconnect_already", provider.displayName)
                 self.lastAutoConnectMessage = message
                 model.showToast(message)
+                engine.load(provider.defaultURL)
             case .awaitingConfirmation:
                 _ = self.copyCapabilityURL(to: pasteboard)
                 let message = BrowserLocalization.string("mcp_autoconnect_confirm", provider.displayName)

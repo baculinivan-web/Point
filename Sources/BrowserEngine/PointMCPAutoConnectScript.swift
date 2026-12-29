@@ -2,7 +2,7 @@ import BrowserCore
 import Foundation
 
 public enum PointMCPAutoConnectStatus: Equatable, Sendable {
-    case connected
+    case connected(verified: Bool)
     case alreadyConnected
     case awaitingConfirmation
     case fallbackNeeded(reason: String)
@@ -25,6 +25,8 @@ public enum PointMCPAutoConnectAdapter {
         public let urlInputKeywords: [String]
         public let continueButtonSelectors: [String]
         public let submitButtonKeywords: [String]
+        public let followUpConfirmKeywords: [String]
+        public let connectedIndicatorKeywords: [String]
         public let authNoneSelectValues: [String]
         public let authNoneKeywords: [String]
 
@@ -44,6 +46,8 @@ public enum PointMCPAutoConnectAdapter {
                 "urlInputKeywords": urlInputKeywords,
                 "continueButtonSelectors": continueButtonSelectors,
                 "submitButtonKeywords": submitButtonKeywords,
+                "followUpConfirmKeywords": followUpConfirmKeywords,
+                "connectedIndicatorKeywords": connectedIndicatorKeywords,
                 "authNoneSelectValues": authNoneSelectValues,
                 "authNoneKeywords": authNoneKeywords
             ]
@@ -55,6 +59,18 @@ public enum PointMCPAutoConnectAdapter {
         connectorName: String = "Point"
     ) -> Config {
         let description = "Point provides access to the user's current browsing context (active tab, page content, tabs, folders, and Spaces)."
+        let connectedKeywords = [
+            "disconnect",
+            "connected",
+            "start chat",
+            "use in chat",
+            "open chat",
+            "disable",
+            "отключить",
+            "подключено",
+            "начать чат",
+            "использовать в чате"
+        ]
         switch provider {
         case .claude:
             return Config(
@@ -89,6 +105,8 @@ public enum PointMCPAutoConnectAdapter {
                     "[data-testid='custom-connector-continue']"
                 ],
                 submitButtonKeywords: ["add", "connect", "save", "continue", "добавить", "подключить", "сохранить", "продолжить"],
+                followUpConfirmKeywords: ["connect", "add", "confirm", "continue", "allow", "enable", "save", "done", "подключить", "добавить", "подтвердить", "продолжить", "разрешить", "сохранить", "готово"],
+                connectedIndicatorKeywords: connectedKeywords,
                 authNoneSelectValues: ["NONE", "none", "no_auth"],
                 authNoneKeywords: ["no sign-in", "no authentication", "none", "без входа"]
             )
@@ -124,7 +142,9 @@ public enum PointMCPAutoConnectAdapter {
                 ],
                 urlInputKeywords: ["server url", "mcp server url", "url", "https://"],
                 continueButtonSelectors: [],
-                submitButtonKeywords: ["create as a plugin", "create", "connect", "add", "save", "создать", "подключить", "добавить"],
+                submitButtonKeywords: ["create as a plugin", "create", "connect", "add", "save", "создать как плагин", "создать", "подключить", "добавить"],
+                followUpConfirmKeywords: ["connect", "confirm", "continue", "enable", "allow", "install", "add", "save", "done", "подключить", "подтвердить", "продолжить", "включить", "разрешить", "установить", "добавить", "сохранить", "готово"],
+                connectedIndicatorKeywords: connectedKeywords,
                 authNoneSelectValues: ["NONE", "none", "no_auth"],
                 authNoneKeywords: ["no authentication", "no auth", "none", "без аутентификации"]
             )
@@ -157,6 +177,8 @@ public enum PointMCPAutoConnectAdapter {
                 urlInputKeywords: ["mcp server url", "url mcp", "server url", "url", "https://"],
                 continueButtonSelectors: [],
                 submitButtonKeywords: ["add", "connect", "save", "добавить", "подключить", "сохранить"],
+                followUpConfirmKeywords: ["connect", "add", "confirm", "continue", "allow", "enable", "save", "done", "подключить", "добавить", "подтвердить", "продолжить", "разрешить", "сохранить", "готово"],
+                connectedIndicatorKeywords: connectedKeywords,
                 authNoneSelectValues: ["NONE", "none", "no_auth"],
                 authNoneKeywords: ["no auth", "no authentication", "none", "public"]
             )
@@ -171,7 +193,8 @@ public enum PointMCPAutoConnectAdapter {
         }
         switch status {
         case "connected":
-            return .connected
+            let verified = (dict["verified"] as? Bool) ?? false
+            return .connected(verified: verified)
         case "already_connected":
             return .alreadyConnected
         case "awaiting_confirmation":
@@ -367,13 +390,125 @@ public enum PointMCPAutoConnectAdapter {
     const hasExistingConnector = (connectorName, targetURL) => {
       const targetName = norm(connectorName);
       const targetNormURL = norm(targetURL);
-      const items = document.querySelectorAll('[role="listitem"], li, tr, [data-testid="list-row-open"], [data-card-id]');
+      const items = document.querySelectorAll('[role="listitem"], li, tr, [data-testid="list-row-open"], [data-card-id], [class*="card"], a');
       for (const el of items) {
-        if (el.closest('[role="dialog"], form')) continue;
+        if (el.closest('[role="dialog"], form, nav, header')) continue;
         const text = norm(el.innerText || el.textContent || '');
         const aria = norm(el.getAttribute('aria-label') || '');
         if (targetNormURL && text.includes(targetNormURL)) return true;
-        if (text === targetName || aria === `view ${targetName}`) return true;
+        if (text === targetName || aria === `view ${targetName}` || aria === targetName) return true;
+        if (el.matches('[role="listitem"], li, tr, [data-card-id]') && text.length <= 160) {
+          const lines = String(el.innerText || '').split(/\\n+/).map(norm).filter(Boolean);
+          if (lines.includes(targetName)) return true;
+        }
+      }
+      return false;
+    };
+
+    const isCheckboxChecked = (box) => {
+      return box.checked === true
+        || box.getAttribute('aria-checked') === 'true'
+        || box.getAttribute('data-state') === 'checked';
+    };
+
+    const isCheckboxInteractable = (box) => {
+      if (!box || !box.isConnected) return false;
+      if (box.disabled || box.getAttribute('aria-disabled') === 'true') return false;
+      const style = window.getComputedStyle(box);
+      if (style && style.display !== 'none' && style.visibility !== 'hidden') {
+        const rect = box.getBoundingClientRect();
+        if (rect.width > 6 && rect.height > 6) return true;
+      }
+      const label = box.closest('label');
+      return Boolean(label && isVisible(label));
+    };
+
+    const checkConsentCheckboxes = async (root) => {
+      const boxes = Array.from(root.querySelectorAll('input[type="checkbox"], [role="checkbox"]'))
+        .filter(isCheckboxInteractable);
+      for (const box of boxes) {
+        if (isCheckboxChecked(box)) continue;
+        const clickTarget = (box.getBoundingClientRect().width <= 6 && box.closest('label')) || box;
+        try { clickTarget.scrollIntoView({ block: 'center', behavior: 'instant' }); } catch (_) {}
+        clickTarget.click();
+        await delay(100);
+        if (!isCheckboxChecked(box)) {
+          activateElement(clickTarget);
+          await delay(100);
+        }
+      }
+      return boxes.every(isCheckboxChecked);
+    };
+
+    const isNegativeActionButton = (el) => {
+      const haystack = norm((el.innerText || el.textContent || '') + ' ' + (el.getAttribute('aria-label') || ''));
+      if (!haystack) return true;
+      return /\\b(cancel|close|back|dismiss|delete|remove|disconnect|disable|learn more|revoke|edit|settings)\\b|отмен|закрыт|назад|удалит|отключ|подробнее|редактир/i.test(haystack);
+    };
+
+    const findActionButton = (root, keywords, { allowSubmitFallback = true, exactOnly = false } = {}) => {
+      const normalizedKeywords = (keywords || []).map(norm).filter(Boolean);
+      const candidates = Array.from(root.querySelectorAll('button, [role="button"]'))
+        .filter((el) => isVisible(el) && !isNegativeActionButton(el));
+      for (const keyword of normalizedKeywords) {
+        for (const el of candidates) {
+          const text = norm(el.innerText || el.textContent || '');
+          const aria = norm(el.getAttribute('aria-label') || '');
+          if (text === keyword || aria === keyword) return el;
+        }
+      }
+      if (!exactOnly) {
+        for (const keyword of normalizedKeywords) {
+          for (const el of candidates) {
+            const haystack = norm((el.innerText || el.textContent || '') + ' ' + (el.getAttribute('aria-label') || ''));
+            if (haystack && haystack.length <= 80 && haystack.includes(keyword)) return el;
+          }
+        }
+      }
+      if (allowSubmitFallback) {
+        const submit = root.querySelector('button[type="submit"]');
+        if (submit && isVisible(submit) && !isNegativeActionButton(submit)) return submit;
+      }
+      return null;
+    };
+
+    const hasVisibleError = (root) => {
+      const errorPattern = /failed to connect|unable to connect|could not connect|connection failed|error creating|invalid url|invalid mcp|cannot connect|failed to fetch|timed out|something went wrong|не удалось подключ|ошибка подключ|ошибка создан|неверный url|некорректный url|произошла ошибка/i;
+      const targets = [];
+      if (root) {
+        targets.push(...Array.from(root.querySelectorAll('[role="alert"], [aria-live="assertive"], [class*="error"], [class*="danger"], [class*="destructive"], p, span, div')));
+      }
+      targets.push(...Array.from(document.querySelectorAll('[role="alert"]')));
+      for (const el of targets) {
+        if (!isVisible(el)) continue;
+        if (el.children.length > 3) continue;
+        const text = norm(el.innerText || el.textContent || '');
+        if (text && text.length <= 240 && errorPattern.test(text)) return true;
+      }
+      return false;
+    };
+
+    const hasConnectedConfirmation = (connectorName, targetURL) => {
+      if (hasExistingConnector(connectorName, targetURL)) return true;
+      const connectedKeywords = (config?.connectedIndicatorKeywords || []).map(norm).filter(Boolean);
+      const controls = Array.from(document.querySelectorAll('button, [role="button"], [role="status"], [data-sonner-toast], [class*="badge"], [class*="status"]'))
+        .filter(isVisible);
+      for (const el of controls) {
+        if (el.closest('[role="dialog"]') && findConnectorInputs(el.closest('[role="dialog"]'), false).urlInput) {
+          continue;
+        }
+        const text = norm(el.innerText || el.textContent || '');
+        if (!text || text.length > 80) continue;
+        if (connectedKeywords.some((kw) => text === kw || text.includes(kw))) {
+          return true;
+        }
+      }
+      const successPattern = /(connector|plugin|app|server|коннектор|плагин|приложение).*(connected|created|added|enabled|подключ|создан|добавлен)/i;
+      const toasts = Array.from(document.querySelectorAll('[role="status"], [aria-live="polite"], [data-sonner-toast], [class*="toast"]'))
+        .filter(isVisible);
+      for (const toast of toasts) {
+        const text = norm(toast.innerText || toast.textContent || '');
+        if (text && text.length <= 200 && successPattern.test(text)) return true;
       }
       return false;
     };
@@ -499,7 +634,7 @@ public enum PointMCPAutoConnectAdapter {
         return Boolean(nameOnStep2);
       }, 10000);
       const nextDialog = topVisibleDialog();
-      if (!nextDialog) return { status: 'connected' };
+      if (!nextDialog) return { status: 'connected', verified: hasConnectedConfirmation(connectorName, mcpURL) };
       formContainer = nextDialog;
       const step2Inputs = findConnectorInputs(formContainer, false);
       if (step2Inputs.nameInput && !(step2Inputs.nameInput.value || '').trim()) {
@@ -508,21 +643,101 @@ public enum PointMCPAutoConnectAdapter {
       await delay(150);
     }
 
-    // Pause cleanly when an unchecked consent/risk checkbox is present (e.g. ChatGPT "I understand and want to continue").
-    const checkboxes = Array.from(formContainer.querySelectorAll('input[type="checkbox"], [role="checkbox"]')).filter(isVisible);
-    const uncheckedBox = checkboxes.find((box) => box.checked !== true && box.getAttribute('aria-checked') !== 'true');
-    if (uncheckedBox) {
-      try { uncheckedBox.scrollIntoView({ block: 'center', behavior: 'smooth' }); } catch (_) {}
+    // Auto-accept consent/risk checkboxes when the user explicitly clicked "Connect" in Point Settings.
+    const consentChecked = await checkConsentCheckboxes(formContainer);
+    if (!consentChecked) {
+      return { status: 'awaiting_confirmation' };
+    }
+    await delay(150);
+
+    const submitButton = await waitUntil(
+      () => findActionButton(formContainer, config?.submitButtonKeywords, { allowSubmitFallback: true }),
+      Math.min(maxWait, 3000)
+    );
+    if (!submitButton) {
       return { status: 'awaiting_confirmation' };
     }
 
-    const submitButton = findButtonByKeywords(formContainer, config?.submitButtonKeywords, 'button')
-      || formContainer.querySelector('button[type="submit"]');
-    if (!submitButton || !isVisible(submitButton)) {
-      return { status: 'awaiting_confirmation' };
-    }
-
+    const hadDialogBeforeSubmit = Boolean(topVisibleDialog());
+    const initialURL = window.location.href;
+    submitButton.dataset.pointMcpClicked = '1';
     activateElement(submitButton);
-    return { status: 'connected' };
+
+    // Wait for submission, handle any follow-up "Connect" / confirmation modal (e.g. ChatGPT 2nd window),
+    // and verify that the connector actually connected without errors.
+    const postSubmitDeadline = Date.now() + Math.max(maxWait, 12000);
+    const settleWindowMs = Math.min(1200, Math.max(250, Math.floor(maxWait * 0.15)));
+    let followUpClicks = 0;
+    let settledSince = null;
+    let verifiedInDOM = false;
+
+    while (Date.now() < postSubmitDeadline) {
+      await delay(220);
+
+      const dialog = topVisibleDialog();
+      if (hasVisibleError(dialog || document)) {
+        return { status: 'fallback', reason: 'connection_error' };
+      }
+
+      const activeFormInputs = dialog ? findConnectorInputs(dialog, false) : { urlInput: null };
+      const stillOnInputForm = Boolean(dialog && activeFormInputs.urlInput);
+
+      // 1. A follow-up confirmation dialog opened (no URL input inside, e.g. ChatGPT "Connect" modal).
+      if (dialog && !stillOnInputForm && followUpClicks < 3) {
+        settledSince = null;
+        const followUpChecked = await checkConsentCheckboxes(dialog);
+        if (!followUpChecked) {
+          return { status: 'awaiting_confirmation' };
+        }
+        const followUpBtn = findActionButton(dialog, config?.followUpConfirmKeywords, { allowSubmitFallback: true });
+        if (followUpBtn && followUpBtn.dataset.pointMcpClicked !== '1') {
+          followUpBtn.dataset.pointMcpClicked = '1';
+          followUpClicks += 1;
+          activateElement(followUpBtn);
+          continue;
+        }
+      }
+
+      // 2. No dialog, but we navigated/landed on a connector detail view with an explicit "Connect" / "Подключить" button.
+      if (!dialog && followUpClicks < 3 && !hasConnectedConfirmation(connectorName, mcpURL)) {
+        const pageConnectBtn = findActionButton(
+          document,
+          ['connect', 'подключить'],
+          { allowSubmitFallback: false, exactOnly: true }
+        );
+        if (pageConnectBtn && pageConnectBtn.dataset.pointMcpClicked !== '1') {
+          settledSince = null;
+          await checkConsentCheckboxes(document);
+          pageConnectBtn.dataset.pointMcpClicked = '1';
+          followUpClicks += 1;
+          activateElement(pageConnectBtn);
+          continue;
+        }
+      }
+
+      // 3. Check if the connection is confirmed and no follow-up modal pops up during the settle window.
+      const domConfirmed = !stillOnInputForm && hasConnectedConfirmation(connectorName, mcpURL);
+      const dialogClosedCleanly = hadDialogBeforeSubmit && !dialog;
+      const navigatedAwayCleanly = !dialog && window.location.href !== initialURL;
+
+      if (domConfirmed) {
+        verifiedInDOM = true;
+      }
+
+      if (domConfirmed || dialogClosedCleanly || navigatedAwayCleanly) {
+        if (settledSince === null) {
+          settledSince = Date.now();
+        } else if (Date.now() - settledSince >= settleWindowMs) {
+          return { status: 'connected', verified: verifiedInDOM };
+        }
+      } else {
+        settledSince = null;
+      }
+    }
+
+    if (verifiedInDOM) {
+      return { status: 'connected', verified: true };
+    }
+    return { status: 'awaiting_confirmation' };
     """
 }
