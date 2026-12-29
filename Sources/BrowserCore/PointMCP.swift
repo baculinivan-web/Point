@@ -16,7 +16,7 @@ public enum PointMCPConnectionState: Equatable, Sendable {
 public enum PointMCPRelaySettings {
     public static let enabledDefaultsKey = "PointMCPEnabled"
     public static let relayBaseURLDefaultsKey = "PointMCPRelayBaseURL"
-    public static let defaultRelayBaseURLString = "https://point-mcp-relay.workers.dev"
+    public static let defaultRelayBaseURLString = "https://point-mcp-relay.baculinivan.workers.dev"
 
     public static func isEnabled(defaults: UserDefaults = .standard) -> Bool {
         defaults.bool(forKey: enabledDefaultsKey)
