@@ -31,6 +31,19 @@ struct BrowserTintedGlass: ViewModifier {
     let cornerRadius: CGFloat
     let tint: Color?
     let isInteractive: Bool
+    let isClear: Bool
+
+    init(
+        cornerRadius: CGFloat = 0,
+        tint: Color? = nil,
+        isInteractive: Bool = false,
+        isClear: Bool = false
+    ) {
+        self.cornerRadius = cornerRadius
+        self.tint = tint
+        self.isInteractive = isInteractive
+        self.isClear = isClear
+    }
 
     func body(content: Content) -> some View {
         if reduceTransparency {
@@ -53,7 +66,8 @@ struct BrowserTintedGlass: ViewModifier {
 
     @available(macOS 26, *)
     private var glass: Glass {
-        let base = isInteractive ? Glass.regular.interactive() : Glass.regular
+        let style: Glass = isClear ? .clear : .regular
+        let base = isInteractive ? style.interactive() : style
         return tint.map { base.tint($0) } ?? base
     }
 }
@@ -73,6 +87,23 @@ extension View {
                 cornerRadius: cornerRadius,
                 tint: tint,
                 isInteractive: isInteractive
+            )
+        )
+    }
+
+    /// Native macOS 26 Liquid Glass surface for active tabs, pinned cards,
+    /// and address fields without manual fake borders or shadows.
+    func browserInteractiveGlass(
+        cornerRadius: CGFloat = 10,
+        tint: Color? = nil,
+        isClear: Bool = false
+    ) -> some View {
+        modifier(
+            BrowserTintedGlass(
+                cornerRadius: cornerRadius,
+                tint: tint,
+                isInteractive: true,
+                isClear: isClear
             )
         )
     }

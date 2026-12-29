@@ -45,6 +45,16 @@ public enum SidebarMode: String, Codable, Sendable, CaseIterable {
     case autoHide
 }
 
+public enum TabBarLayout: String, Codable, Sendable, CaseIterable {
+    case vertical
+    case horizontal
+}
+
+public enum HorizontalTabBarStyle: String, Codable, Sendable, CaseIterable {
+    case standard
+    case minimal
+}
+
 public enum NavigationSwipeDirection: Sendable, Equatable {
     case back
     case forward
@@ -415,6 +425,11 @@ public enum BrowserCommand: Sendable {
     case reload(TabID, bypassCache: Bool)
     case stop(TabID)
     case toggleSidebar
+    case toggleTabBarLayout
+    case setTabBarLayout(TabBarLayout)
+    case setHorizontalTabBarStyle(HorizontalTabBarStyle)
+    case selectAdjacentTab(offset: Int)
+    case selectTabAtIndex(Int)
     case focusOmnibox
     case findInPage
 }

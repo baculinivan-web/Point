@@ -179,6 +179,18 @@ struct OmniboxOverlay: View {
     }
 
     private func detail(for suggestion: OmniboxSuggestion) -> String {
+        OmniboxSuggestionPresentation.detail(for: suggestion, in: model)
+    }
+
+    private func label(for suggestion: OmniboxSuggestion) -> String {
+        OmniboxSuggestionPresentation.label(for: suggestion)
+    }
+
+}
+
+enum OmniboxSuggestionPresentation {
+    @MainActor
+    static func detail(for suggestion: OmniboxSuggestion, in model: BrowserWindowModel) -> String {
         guard case let .tab(id) = suggestion.kind,
               let tab = model.tabs.first(where: { $0.id == id }) else {
             return suggestion.detail
@@ -190,7 +202,7 @@ struct OmniboxOverlay: View {
             .joined(separator: " · ")
     }
 
-    private func label(for suggestion: OmniboxSuggestion) -> String {
+    static func label(for suggestion: OmniboxSuggestion) -> String {
         switch suggestion.kind {
         case .tab: BrowserLocalization.string("open_tab")
         case .search: BrowserLocalization.string("omnibox_recent_search")
@@ -198,11 +210,10 @@ struct OmniboxOverlay: View {
         case .site: BrowserLocalization.string("omnibox_open_site")
         }
     }
-
 }
 
 /// Uses the same origin cache as tabs, with direct site requests rather than a favicon proxy.
-private struct OmniboxSuggestionIcon: View {
+struct OmniboxSuggestionIcon: View {
     let model: BrowserWindowModel
     let suggestion: OmniboxSuggestion
     @State private var loadedImage: NSImage?

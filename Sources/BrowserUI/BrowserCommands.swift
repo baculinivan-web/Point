@@ -111,9 +111,90 @@ public struct BrowserCommands: Commands {
             .keyboardShortcut("j", modifiers: [.command, .shift])
 
             Button(BrowserLocalization.string("toggle_sidebar")) {
-                model?.toggleSidebarMode()
+                model?.toggleChromeMode()
             }
             .keyboardShortcut("s", modifiers: [.command])
+            .disabled(model == nil || model?.tabBarLayout == .horizontal)
+
+            Button {
+                model?.toggleGlassWindowFrame()
+            } label: {
+                if model?.showsGlassWindowFrame == true {
+                    Label(BrowserLocalization.string("glass_window_frame"), systemImage: "checkmark")
+                } else {
+                    Text(BrowserLocalization.string("glass_window_frame"))
+                }
+            }
+            .disabled(model == nil)
+
+            Menu(BrowserLocalization.string("tab_bar_layout_menu")) {
+                Button {
+                    model?.setTabBarLayout(.vertical)
+                } label: {
+                    if model?.tabBarLayout == .vertical {
+                        Label(BrowserLocalization.string("tab_bar_vertical"), systemImage: "checkmark")
+                    } else {
+                        Text(BrowserLocalization.string("tab_bar_vertical"))
+                    }
+                }
+
+                Button {
+                    model?.setHorizontalTabBarStyle(.standard)
+                    model?.setTabBarLayout(.horizontal)
+                } label: {
+                    if model?.tabBarLayout == .horizontal && model?.horizontalTabBarStyle == .standard {
+                        Label(
+                            BrowserLocalization.string("tab_bar_horizontal_standard"),
+                            systemImage: "checkmark"
+                        )
+                    } else {
+                        Text(BrowserLocalization.string("tab_bar_horizontal_standard"))
+                    }
+                }
+
+                Button {
+                    model?.setHorizontalTabBarStyle(.minimal)
+                    model?.setTabBarLayout(.horizontal)
+                } label: {
+                    if model?.tabBarLayout == .horizontal && model?.horizontalTabBarStyle == .minimal {
+                        Label(
+                            BrowserLocalization.string("tab_bar_horizontal_minimal"),
+                            systemImage: "checkmark"
+                        )
+                    } else {
+                        Text(BrowserLocalization.string("tab_bar_horizontal_minimal"))
+                    }
+                }
+            }
+            .disabled(model == nil)
+
+            Button(BrowserLocalization.string("toggle_tab_bar_layout")) {
+                model?.toggleTabBarLayout()
+            }
+            .keyboardShortcut("s", modifiers: [.command, .option])
+            .disabled(model == nil)
+
+            Divider()
+
+            Button(BrowserLocalization.string("previous_tab")) {
+                model?.selectAdjacentTab(by: -1)
+            }
+            .keyboardShortcut(.leftArrow, modifiers: [.command, .option])
+            .disabled(model == nil)
+
+            Button(BrowserLocalization.string("next_tab")) {
+                model?.selectAdjacentTab(by: 1)
+            }
+            .keyboardShortcut(.rightArrow, modifiers: [.command, .option])
+            .disabled(model == nil)
+
+            ForEach(1...9, id: \.self) { index in
+                Button("\(BrowserLocalization.string("tabs")) \(index)") {
+                    model?.selectTab(atVisualIndex: index)
+                }
+                .keyboardShortcut(KeyEquivalent(Character("\(index)")), modifiers: [.command])
+                .disabled(model == nil)
+            }
 
             Divider()
 

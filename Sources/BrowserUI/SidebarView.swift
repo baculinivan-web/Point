@@ -18,6 +18,7 @@ struct SidebarView: View {
     @State private var reorderState = SidebarReorderState()
     @State private var spaceSwipeTranslation: CGFloat = 0
     @State private var spaceSwipeCompletionTask: Task<Void, Never>?
+    @State private var tabListScrollMetrics = VerticalScrollMetrics.zero
 
     private func pinnedColumns(for count: Int) -> [GridItem] {
         let columnCount = count.isMultiple(of: 3) ? 3 : 2
@@ -27,27 +28,40 @@ struct SidebarView: View {
         )
     }
 
+    private var isFloating: Bool {
+        model.sidebarMode == .autoHide
+    }
+
+    private var showsOwnBackdrop: Bool {
+        isFloating || !model.isGlassWindowFrameActive
+    }
+
     var body: some View {
-        Group {
-            if model.sidebarMode == .pinned {
-                sidebarBase
-                    .browserTintedGlass(tint: Color.accentColor.opacity(0.05))
-                    .background {
-                        if isFullScreen, !reduceTransparency {
-                            FullScreenPanelBackdropView()
-                        }
+        let cornerRadius: CGFloat = isFloating ? 20 : 0
+
+        sidebarBase
+            .background {
+                ZStack {
+                    if isFullScreen, !reduceTransparency, !isFloating, !model.isGlassWindowFrameActive {
+                        FullScreenPanelBackdropView()
                     }
-                    .contentShape(Rectangle())
-            } else {
-                sidebarBase
-                    .browserGlassSurface(cornerRadius: 20)
-                    .shadow(color: .black.opacity(0.16), radius: 24, x: 6, y: 8)
-                    .contentShape(
-                        RoundedRectangle(cornerRadius: 20, style: .continuous)
-                    )
+                    Color.clear
+                        .browserTintedGlass(
+                            cornerRadius: cornerRadius,
+                            tint: isFloating ? nil : Color.accentColor.opacity(0.05)
+                        )
+                }
+                .opacity(showsOwnBackdrop ? 1 : 0)
             }
-        }
-        .simultaneousGesture(sidebarReorderGesture)
+            .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
+            .shadow(
+                color: .black.opacity(isFloating ? 0.16 : 0),
+                radius: isFloating ? 24 : 0,
+                x: isFloating ? 6 : 0,
+                y: isFloating ? 8 : 0
+            )
+            .contentShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
+            .simultaneousGesture(sidebarReorderGesture)
     }
 
     private var sidebarBase: some View {
@@ -140,6 +154,21 @@ struct SidebarView: View {
                         }
                         .padding(.horizontal, 8)
                         .padding(.vertical, 10)
+                    }
+                    .onScrollGeometryChange(for: VerticalScrollMetrics.self) { geo in
+                        VerticalScrollMetrics(
+                            offsetY: geo.contentOffset.y,
+                            contentHeight: geo.contentSize.height,
+                            containerHeight: geo.containerSize.height
+                        )
+                    } action: { _, metrics in
+                        tabListScrollMetrics = metrics
+                    }
+                    .mask {
+                        SidebarScrollFadeMask(
+                            fadeTop: tabListScrollMetrics.showsTopFade,
+                            fadeBottom: tabListScrollMetrics.showsBottomFade
+                        )
                     }
                     .frame(maxHeight: .infinity)
                 }
@@ -392,8 +421,11 @@ private struct SidebarMediaPlayer: View {
     let model: BrowserWindowModel
     let tab: BrowserTab
 
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var isHovering = false
+
     var body: some View {
-        HStack(spacing: 5) {
+        HStack(spacing: 4) {
             Button {
                 model.selectTab(tab.id)
             } label: {
@@ -426,23 +458,55 @@ private struct SidebarMediaPlayer: View {
                 Image(systemName: tab.mediaPlayback?.isPlaying == true
                     ? "pause.fill" : "play.fill")
                     .font(.system(size: 12, weight: .semibold))
-                    .frame(width: 30, height: 30)
+                    .frame(width: 28, height: 28)
                     .contentShape(Circle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(SidebarControlStyle())
             .help(BrowserLocalization.string(tab.mediaPlayback?.isPlaying == true
                 ? "media_pause" : "media_play"))
             .accessibilityLabel(BrowserLocalization.string(
                 tab.mediaPlayback?.isPlaying == true ? "media_pause" : "media_play"
             ))
+
+            if isHovering {
+                Button {
+                    withAnimation(reduceMotion ? nil : .easeOut(duration: 0.16)) {
+                        model.dismissMediaPlayer(for: tab.id)
+                    }
+                } label: {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 9.5, weight: .bold))
+                        .foregroundStyle(.secondary)
+                        .frame(width: 24, height: 24)
+                        .contentShape(Circle())
+                }
+                .buttonStyle(SidebarControlStyle())
+                .help(BrowserLocalization.string("media_hide_player"))
+                .accessibilityLabel(BrowserLocalization.string("media_hide_player"))
+                .transition(.opacity.combined(with: .scale(scale: 0.85)))
+            }
         }
         .padding(.leading, 9)
-        .padding(.trailing, 5)
+        .padding(.trailing, 6)
         .frame(height: 48)
-        .background(.primary.opacity(0.18), in: RoundedRectangle(cornerRadius: 11))
-        .overlay {
-            RoundedRectangle(cornerRadius: 11)
-                .strokeBorder(.primary.opacity(0.12), lineWidth: 1)
+        .browserInteractiveGlass(cornerRadius: 12)
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.14), value: isHovering)
+        .onHover { isHovering = $0 }
+        .contextMenu {
+            Button(BrowserLocalization.string("media_open_tab")) {
+                model.selectTab(tab.id)
+            }
+            Button(
+                BrowserLocalization.string(
+                    tab.mediaPlayback?.isPlaying == true ? "media_pause" : "media_play"
+                )
+            ) {
+                model.toggleMediaPlayback(for: tab.id)
+            }
+            Divider()
+            Button(BrowserLocalization.string("media_hide_player")) {
+                model.dismissMediaPlayer(for: tab.id)
+            }
         }
     }
 }
@@ -587,7 +651,7 @@ struct BookmarkSpaceFramePreferenceKey: PreferenceKey {
     }
 }
 
-private struct SpaceEditor: View {
+struct SpaceEditor: View {
     let model: BrowserWindowModel
     let space: TabSpace
     @Binding var draftName: String
@@ -634,7 +698,7 @@ private struct SpaceEditor: View {
     }
 }
 
-private struct SpaceSymbolOption: Identifiable {
+struct SpaceSymbolOption: Identifiable {
     let symbolName: String
     let title: String
 
@@ -807,7 +871,7 @@ private struct PreviewTipCard: View {
     }
 }
 
-private struct MemoryUsageBadge: View {
+struct MemoryUsageBadge: View {
     @Bindable var status: BrowserMemoryStatus
 
     var body: some View {
@@ -1262,8 +1326,20 @@ private struct PinnedTabCard: View {
     let tab: BrowserTab
     let reorderState: SidebarReorderState
 
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.controlActiveState) private var controlActiveState
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var isHovering = false
+
+    private var isSelected: Bool { model.selectedTabID == tab.id }
+    private var isMultiSelected: Bool { model.selectedTabIDs.contains(tab.id) }
+    private var surface: HorizontalTabSurfaceStyle {
+        HorizontalTabSurfaceStyle(
+            colorScheme: colorScheme,
+            controlActiveState: controlActiveState,
+            isPrivate: model.isPrivate
+        )
+    }
 
     var body: some View {
         ZStack(alignment: .topTrailing) {
@@ -1274,8 +1350,14 @@ private struct PinnedTabCard: View {
                 )
             } label: {
                 ZStack {
-                    RoundedRectangle(cornerRadius: 12, style: .continuous)
-                        .fill(cardFill)
+                    Color.clear
+                        .browserInteractiveGlass(
+                            cornerRadius: 12,
+                            tint: isSelected
+                                ? surface.activeGlassTint
+                                : (isMultiSelected ? surface.multiSelectedTabFill : nil),
+                            isClear: !isSelected
+                        )
 
                     TabFavicon(tab: tab, size: 24)
                         .offset(y: isHovering && tab.domain != nil ? -7 : 0)
@@ -1359,12 +1441,6 @@ private struct PinnedTabCard: View {
         .joined(separator: ", ")
     }
 
-    private var cardFill: Color {
-        model.selectedTabIDs.contains(tab.id)
-            ? Color.primary.opacity(0.12)
-            : Color.primary.opacity(0.055)
-    }
-
     @ViewBuilder
     private var pinnedContextMenu: some View {
         if model.selectedTabIDs.contains(tab.id), model.selectedTabCount > 1 {
@@ -1443,8 +1519,20 @@ private struct TabRow: View {
     let reorderState: SidebarReorderState
     let depth: Int
 
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.controlActiveState) private var controlActiveState
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var isHovering = false
+
+    private var isSelected: Bool { model.selectedTabID == tab.id }
+    private var isMultiSelected: Bool { model.selectedTabIDs.contains(tab.id) }
+    private var surface: HorizontalTabSurfaceStyle {
+        HorizontalTabSurfaceStyle(
+            colorScheme: colorScheme,
+            controlActiveState: controlActiveState,
+            isPrivate: model.isPrivate
+        )
+    }
 
     var body: some View {
         HStack(spacing: 0) {
@@ -1490,7 +1578,14 @@ private struct TabRow: View {
 
     private var tabTitle: some View {
         VStack(alignment: .leading, spacing: 1) {
-            Text(tab.displayTitle).lineLimit(1)
+            Text(tab.displayTitle)
+                .fontWeight(isSelected ? .medium : .regular)
+                .foregroundStyle(
+                    isSelected
+                        ? Color.primary
+                        : (tab.lifecycleState == .evicted ? Color.primary.opacity(0.60) : Color.primary.opacity(0.86))
+                )
+                .lineLimit(1)
             if let domain = tab.domain, isHovering {
                 Text(domain)
                     .font(.caption2)
@@ -1520,15 +1615,18 @@ private struct TabRow: View {
 
     @ViewBuilder
     private var selectionBackground: some View {
-        if model.selectedTabIDs.contains(tab.id) || isHovering {
-            RoundedRectangle(cornerRadius: 9, style: .continuous)
-                .fill(
-                    model.selectedTabID == tab.id
-                        ? Color.primary.opacity(0.11)
-                        : (model.selectedTabIDs.contains(tab.id)
-                            ? Color.accentColor.opacity(0.13)
-                            : Color.primary.opacity(0.055))
+        if isSelected {
+            Color.clear
+                .browserInteractiveGlass(
+                    cornerRadius: 10,
+                    tint: surface.activeGlassTint
                 )
+        } else if isMultiSelected {
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .fill(surface.multiSelectedTabFill)
+        } else if isHovering {
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .fill(surface.hoveredTabFill)
         }
     }
 
@@ -2304,7 +2402,7 @@ struct TabFavicon: View {
     }
 }
 
-private struct EvictedTabIndicator: View {
+struct EvictedTabIndicator: View {
     var body: some View {
         Image(systemName: "moon.fill")
             .font(.system(size: 8, weight: .medium))
@@ -2317,23 +2415,41 @@ private struct EvictedTabIndicator: View {
 
 private struct SidebarOmniboxButton: View {
     let model: BrowserWindowModel
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.controlActiveState) private var controlActiveState
+    @State private var isHovering = false
+
+    private var surface: HorizontalTabSurfaceStyle {
+        HorizontalTabSurfaceStyle(
+            colorScheme: colorScheme,
+            controlActiveState: controlActiveState,
+            isPrivate: model.isPrivate
+        )
+    }
 
     var body: some View {
         Button {
             model.presentOmnibox(clearText: false)
         } label: {
-            HStack(spacing: 9) {
-                Image(systemName: "magnifyingglass")
+            HStack(spacing: 8) {
+                Image(systemName: model.activeTab?.url?.scheme == "https" ? "lock.fill" : "magnifyingglass")
+                    .font(.system(size: 11.5, weight: .medium))
+                    .foregroundStyle(.secondary)
                 Text(model.activeTab?.domain ?? BrowserLocalization.string("search_or_address"))
+                    .font(.system(size: 12.5, weight: model.activeTab?.domain == nil ? .regular : .medium))
+                    .foregroundStyle(model.activeTab?.domain == nil ? .secondary : .primary)
                     .lineLimit(1)
                 Spacer()
                 Text("⌘L")
-                    .font(.caption)
+                    .font(.system(size: 10, weight: .medium))
                     .foregroundStyle(.tertiary)
+                    .padding(.horizontal, 5)
+                    .padding(.vertical, 1.5)
+                    .background(.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 4.5, style: .continuous))
             }
             .padding(.horizontal, 11)
             .frame(height: 34)
-            .background(.quaternary, in: RoundedRectangle(cornerRadius: 9))
+            .browserInteractiveGlass(cornerRadius: 10, tint: surface.activeGlassTint)
         }
         .buttonStyle(.plain)
         .padding(.horizontal, 12)
@@ -2484,6 +2600,53 @@ private struct SidebarDragOverlayView: View {
             .position(x: frame.midX, y: frame.midY)
             .allowsHitTesting(false)
             .zIndex(100)
+        }
+    }
+}
+
+private struct VerticalScrollMetrics: Equatable {
+    static let zero = VerticalScrollMetrics(offsetY: 0, contentHeight: 0, containerHeight: 0)
+
+    let offsetY: CGFloat
+    let contentHeight: CGFloat
+    let containerHeight: CGFloat
+
+    var isOverflowing: Bool {
+        contentHeight > containerHeight + 2
+    }
+
+    var showsTopFade: Bool {
+        isOverflowing && offsetY > 3
+    }
+
+    var showsBottomFade: Bool {
+        isOverflowing && (contentHeight - containerHeight - offsetY) > 3
+    }
+}
+
+private struct SidebarScrollFadeMask: View {
+    let fadeTop: Bool
+    let fadeBottom: Bool
+
+    var body: some View {
+        VStack(spacing: 0) {
+            if fadeTop {
+                LinearGradient(
+                    colors: [.clear, .black],
+                    startPoint: .top,
+                    endPoint: .bottom
+                )
+                .frame(height: 16)
+            }
+            Rectangle().fill(.black)
+            if fadeBottom {
+                LinearGradient(
+                    colors: [.black, .clear],
+                    startPoint: .top,
+                    endPoint: .bottom
+                )
+                .frame(height: 20)
+            }
         }
     }
 }

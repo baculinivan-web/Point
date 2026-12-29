@@ -258,6 +258,40 @@ public struct BrowserSettingsView: View {
 
     private var appearanceSettings: some View {
         Form {
+            Section(BrowserLocalization.string("tab_bar_section")) {
+                TabBarLayoutPicker(model: model)
+
+                Text(tabBarLayoutDetail)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
+            Section(BrowserLocalization.string("window_frame_section")) {
+                Toggle(
+                    BrowserLocalization.string("glass_window_frame"),
+                    isOn: Binding(
+                        get: { model.showsGlassWindowFrame },
+                        set: { model.setShowsGlassWindowFrame($0) }
+                    )
+                )
+
+                if model.showsGlassWindowFrame {
+                    Toggle(
+                        BrowserLocalization.string("glass_frame_with_hidden_sidebar"),
+                        isOn: Binding(
+                            get: { model.showsGlassFrameWithHiddenSidebar },
+                            set: { model.setShowsGlassFrameWithHiddenSidebar($0) }
+                        )
+                    )
+                }
+
+                Text(BrowserLocalization.string("glass_window_frame_detail"))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
             Section(BrowserLocalization.string("fullscreen_panels")) {
                 Text(BrowserLocalization.string("fullscreen_panels_detail"))
                     .font(.caption)
@@ -268,6 +302,20 @@ public struct BrowserSettingsView: View {
             }
         }
         .settingsFormStyle()
+    }
+
+    private var tabBarLayoutDetail: String {
+        switch model.tabBarLayout {
+        case .vertical:
+            BrowserLocalization.string("tab_bar_vertical_detail")
+        case .horizontal:
+            switch model.horizontalTabBarStyle {
+            case .standard:
+                BrowserLocalization.string("tab_bar_horizontal_standard_detail")
+            case .minimal:
+                BrowserLocalization.string("tab_bar_horizontal_minimal_detail")
+            }
+        }
     }
 
     private var tabSleepMode: Binding<TabMemorySaverMode> {
@@ -372,6 +420,182 @@ public struct BrowserSettingsView: View {
                     "check_default_browser_settings"
                 )
             }
+        }
+    }
+}
+
+private struct TabBarLayoutPicker: View {
+    let model: BrowserWindowModel
+
+    private enum Option: CaseIterable, Identifiable {
+        case vertical
+        case horizontalStandard
+        case horizontalMinimal
+
+        var id: Self { self }
+
+        var title: String {
+            switch self {
+            case .vertical:
+                BrowserLocalization.string("tab_bar_vertical")
+            case .horizontalStandard:
+                BrowserLocalization.string("tab_bar_horizontal_standard")
+            case .horizontalMinimal:
+                BrowserLocalization.string("tab_bar_horizontal_minimal")
+            }
+        }
+    }
+
+    private var selectedOption: Option {
+        switch model.tabBarLayout {
+        case .vertical:
+            .vertical
+        case .horizontal:
+            model.horizontalTabBarStyle == .minimal ? .horizontalMinimal : .horizontalStandard
+        }
+    }
+
+    var body: some View {
+        HStack(spacing: 12) {
+            ForEach(Option.allCases) { option in
+                let isSelected = selectedOption == option
+                Button {
+                    select(option)
+                } label: {
+                    VStack(spacing: 8) {
+                        previewCard(for: option, isSelected: isSelected)
+                        Text(option.title)
+                            .font(.caption.weight(isSelected ? .semibold : .regular))
+                            .foregroundStyle(isSelected ? .primary : .secondary)
+                            .lineLimit(1)
+                    }
+                    .frame(maxWidth: .infinity)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(isSelected ? .isSelected : [])
+            }
+        }
+        .padding(.vertical, 4)
+    }
+
+    private func select(_ option: Option) {
+        switch option {
+        case .vertical:
+            model.setTabBarLayout(.vertical)
+        case .horizontalStandard:
+            model.setHorizontalTabBarStyle(.standard)
+            model.setTabBarLayout(.horizontal)
+        case .horizontalMinimal:
+            model.setHorizontalTabBarStyle(.minimal)
+            model.setTabBarLayout(.horizontal)
+        }
+    }
+
+    @ViewBuilder
+    private func previewCard(for option: Option, isSelected: Bool) -> some View {
+        ZStack {
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .fill(.primary.opacity(0.05))
+
+            Group {
+                switch option {
+                case .vertical:
+                    HStack(spacing: 4) {
+                        VStack(alignment: .leading, spacing: 4) {
+                            trafficDots
+                            RoundedRectangle(cornerRadius: 2.5)
+                                .fill(Color.accentColor.opacity(0.55))
+                                .frame(height: 6)
+                            RoundedRectangle(cornerRadius: 2.5)
+                                .fill(.primary.opacity(0.16))
+                                .frame(height: 6)
+                            RoundedRectangle(cornerRadius: 2.5)
+                                .fill(.primary.opacity(0.12))
+                                .frame(height: 6)
+                            Spacer()
+                        }
+                        .padding(6)
+                        .frame(width: 40)
+                        .background(.primary.opacity(0.07), in: RoundedRectangle(cornerRadius: 6))
+
+                        RoundedRectangle(cornerRadius: 6)
+                            .fill(Color(nsColor: .textBackgroundColor))
+                    }
+                    .padding(5)
+
+                case .horizontalStandard:
+                    VStack(spacing: 4) {
+                        VStack(spacing: 3) {
+                            HStack(spacing: 3) {
+                                trafficDots
+                                RoundedRectangle(cornerRadius: 2.5)
+                                    .fill(Color.accentColor.opacity(0.55))
+                                    .frame(width: 24, height: 6)
+                                RoundedRectangle(cornerRadius: 2.5)
+                                    .fill(.primary.opacity(0.16))
+                                    .frame(width: 20, height: 6)
+                                Spacer()
+                            }
+                            HStack(spacing: 4) {
+                                Circle().fill(.primary.opacity(0.2)).frame(width: 4, height: 4)
+                                Circle().fill(.primary.opacity(0.2)).frame(width: 4, height: 4)
+                                RoundedRectangle(cornerRadius: 3)
+                                    .fill(.primary.opacity(0.14))
+                                    .frame(height: 6)
+                                Circle().fill(.primary.opacity(0.2)).frame(width: 4, height: 4)
+                            }
+                        }
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 5)
+                        .background(.primary.opacity(0.07), in: RoundedRectangle(cornerRadius: 6))
+
+                        RoundedRectangle(cornerRadius: 6)
+                            .fill(Color(nsColor: .textBackgroundColor))
+                    }
+                    .padding(5)
+
+                case .horizontalMinimal:
+                    VStack(spacing: 4) {
+                        HStack(spacing: 3) {
+                            trafficDots
+                            RoundedRectangle(cornerRadius: 3)
+                                .fill(Color.accentColor.opacity(0.55))
+                                .frame(width: 34, height: 8)
+                            RoundedRectangle(cornerRadius: 2.5)
+                                .fill(.primary.opacity(0.16))
+                                .frame(width: 18, height: 7)
+                            RoundedRectangle(cornerRadius: 2.5)
+                                .fill(.primary.opacity(0.12))
+                                .frame(width: 18, height: 7)
+                            Spacer()
+                        }
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 6)
+                        .background(.primary.opacity(0.07), in: RoundedRectangle(cornerRadius: 6))
+
+                        RoundedRectangle(cornerRadius: 6)
+                            .fill(Color(nsColor: .textBackgroundColor))
+                    }
+                    .padding(5)
+                }
+            }
+        }
+        .frame(height: 76)
+        .overlay {
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .strokeBorder(
+                    isSelected ? Color.accentColor : .primary.opacity(0.12),
+                    lineWidth: isSelected ? 2 : 1
+                )
+        }
+    }
+
+    private var trafficDots: some View {
+        HStack(spacing: 2.5) {
+            Circle().fill(.red.opacity(0.75)).frame(width: 4, height: 4)
+            Circle().fill(.yellow.opacity(0.8)).frame(width: 4, height: 4)
+            Circle().fill(.green.opacity(0.75)).frame(width: 4, height: 4)
         }
     }
 }

@@ -10,6 +10,9 @@ public final class WebContainerView: NSView {
     private let interactionShield = WebInteractionShieldView()
     private var interactionShieldWidthConstraint: NSLayoutConstraint?
     private var blockedLeadingWidth: CGFloat = 0
+    private let topInteractionShield = WebInteractionShieldView()
+    private var topInteractionShieldHeightConstraint: NSLayoutConstraint?
+    private var blockedTopHeight: CGFloat = 0
     private var swipeMonitor: Any?
     private var pointerMonitor: Any?
     /// Whether WebKit's own mouse-moved tracking area currently reports the
@@ -111,6 +114,14 @@ public final class WebContainerView: NSView {
     }
 
     @MainActor
+    public func setBlockedTopHeight(_ height: CGFloat) {
+        let height = max(0, height)
+        blockedTopHeight = height
+        topInteractionShieldHeightConstraint?.constant = height
+        topInteractionShield.isHidden = height == 0
+    }
+
+    @MainActor
     public func configureNavigationGestures(
         onSwipeBack: @escaping @MainActor () -> Bool,
         onSwipeForward: @escaping @MainActor () -> Bool
@@ -148,6 +159,8 @@ public final class WebContainerView: NSView {
     private func prepareInteractionShield() {
         interactionShield.translatesAutoresizingMaskIntoConstraints = false
         interactionShield.isHidden = true
+        topInteractionShield.translatesAutoresizingMaskIntoConstraints = false
+        topInteractionShield.isHidden = true
     }
 
     @MainActor
@@ -159,11 +172,22 @@ public final class WebContainerView: NSView {
         let widthConstraint = interactionShield.widthAnchor.constraint(equalToConstant: blockedLeadingWidth)
         interactionShieldWidthConstraint = widthConstraint
 
+        topInteractionShield.removeFromSuperview()
+        topInteractionShieldHeightConstraint?.isActive = false
+        addSubview(topInteractionShield, positioned: .above, relativeTo: interactionShield)
+
+        let heightConstraint = topInteractionShield.heightAnchor.constraint(equalToConstant: blockedTopHeight)
+        topInteractionShieldHeightConstraint = heightConstraint
+
         NSLayoutConstraint.activate([
             interactionShield.leadingAnchor.constraint(equalTo: leadingAnchor),
             interactionShield.topAnchor.constraint(equalTo: topAnchor),
             interactionShield.bottomAnchor.constraint(equalTo: bottomAnchor),
-            widthConstraint
+            widthConstraint,
+            topInteractionShield.leadingAnchor.constraint(equalTo: leadingAnchor),
+            topInteractionShield.trailingAnchor.constraint(equalTo: trailingAnchor),
+            topInteractionShield.topAnchor.constraint(equalTo: topAnchor),
+            heightConstraint
         ])
     }
 
@@ -235,7 +259,10 @@ public final class WebContainerView: NSView {
             // Fast-reject moves outside this container (e.g. sidebar, AI panel,
             // outside window) before searching tracking areas or running hitTest.
             let localPoint = convert(event.locationInWindow, from: nil)
-            guard bounds.contains(localPoint), localPoint.x >= blockedLeadingWidth else { return }
+            guard bounds.contains(localPoint),
+                  localPoint.x >= blockedLeadingWidth,
+                  localPoint.y <= bounds.maxY - blockedTopHeight
+            else { return }
             guard let moveTrackingArea = webView.trackingAreas.first(where: {
                       $0.options.contains(.mouseMoved)
                   }),
@@ -260,9 +287,11 @@ public final class WebContainerView: NSView {
 
     @MainActor
     private func handleSwipeEvent(_ event: NSEvent) -> NSEvent? {
+        let localPoint = convert(event.locationInWindow, from: nil)
         guard event.window === window,
-              bounds.contains(convert(event.locationInWindow, from: nil)),
-              convert(event.locationInWindow, from: nil).x >= blockedLeadingWidth,
+              bounds.contains(localPoint),
+              localPoint.x >= blockedLeadingWidth,
+              localPoint.y <= bounds.maxY - blockedTopHeight,
               let webView = attachedWebView,
               let direction = NavigationSwipeDirection(
                   deltaX: Double(event.deltaX),
@@ -295,17 +324,20 @@ private final class WebInteractionShieldView: NSView {
 public struct WKWebViewHost: NSViewRepresentable {
     public let webView: WKWebView
     public let blockedLeadingWidth: CGFloat
+    public let blockedTopHeight: CGFloat
     private let onSwipeBack: @MainActor () -> Bool
     private let onSwipeForward: @MainActor () -> Bool
 
     public init(
         webView: WKWebView,
         blockedLeadingWidth: CGFloat = 0,
+        blockedTopHeight: CGFloat = 0,
         onSwipeBack: @escaping @MainActor () -> Bool,
         onSwipeForward: @escaping @MainActor () -> Bool
     ) {
         self.webView = webView
         self.blockedLeadingWidth = blockedLeadingWidth
+        self.blockedTopHeight = blockedTopHeight
         self.onSwipeBack = onSwipeBack
         self.onSwipeForward = onSwipeForward
     }
@@ -318,6 +350,7 @@ public struct WKWebViewHost: NSViewRepresentable {
             onSwipeForward: onSwipeForward
         )
         host.setBlockedLeadingWidth(blockedLeadingWidth)
+        host.setBlockedTopHeight(blockedTopHeight)
         return host
     }
 
@@ -328,5 +361,6 @@ public struct WKWebViewHost: NSViewRepresentable {
             onSwipeForward: onSwipeForward
         )
         host.setBlockedLeadingWidth(blockedLeadingWidth)
+        host.setBlockedTopHeight(blockedTopHeight)
     }
 }
