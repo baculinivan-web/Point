@@ -70,7 +70,7 @@ public struct BrowserWindowView: View {
 
     public var body: some View {
         ZStack(alignment: .topLeading) {
-            if model.showsGlassWindowFrame {
+            if model.isGlassWindowFrameActive {
                 Color.clear
                     .browserTintedGlass(
                         tint: model.isPrivate
@@ -390,7 +390,7 @@ public struct BrowserWindowView: View {
         )
         .animation(
             reduceMotion ? nil : .easeInOut(duration: 0.20),
-            value: model.showsGlassWindowFrame
+            value: model.isGlassWindowFrameActive
         )
         .animation(reduceMotion ? nil : .easeOut(duration: 0.14), value: model.isOmniboxPresented)
         .animation(reduceMotion ? nil : .easeOut(duration: 0.14), value: model.mediaPermissionPrompt?.id)
@@ -475,33 +475,15 @@ public struct BrowserWindowView: View {
 
     @ViewBuilder
     private var webPageSurface: some View {
-        let surface = WebSurface(
+        WebSurface(
             model: model,
             sidebarWidth: sidebarWidth,
             topBarHeight: topBarHeight
         )
-        if model.showsGlassWindowFrame {
-            let cornerRadius = GlassWindowFrameLayout.pageCornerRadius
-            surface
-                .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
-                .overlay {
-                    RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                        .strokeBorder(.primary.opacity(0.08), lineWidth: 0.5)
-                        .allowsHitTesting(false)
-                }
-                .shadow(color: .black.opacity(0.14), radius: 8, y: 2)
-        } else {
-            surface
-                .clipShape(
-                    LeadingRoundedRectangle(
-                        radius: pinnedLeadingInset > 0 ? 18 : 0
-                    )
-                )
-        }
     }
 
     private var glassFrameInset: CGFloat {
-        model.showsGlassWindowFrame ? GlassWindowFrameLayout.inset : 0
+        model.isGlassWindowFrameActive ? GlassWindowFrameLayout.inset : 0
     }
 
     private var webLeadingInset: CGFloat {
@@ -1051,10 +1033,15 @@ private struct WebSurface: View {
     let sidebarWidth: CGFloat
     let topBarHeight: CGFloat
 
+    private var isFramed: Bool {
+        model.isGlassWindowFrameActive
+    }
+
     var body: some View {
         ZStack {
             if model.activeTab?.isSettings == true {
                 BrowserSettingsView(model: model)
+                    .webPaneFrameStyle(isFramed: isFramed)
             } else if let folderID = model.activeSplitFolderID,
                model.activeSplitTabs.count == 2 {
                 SplitWebSurface(
@@ -1063,10 +1050,12 @@ private struct WebSurface: View {
                     tabs: model.activeSplitTabs,
                     ratio: model.activeSplitRatio,
                     blockedLeadingWidth: blockedWebInteractionWidth,
-                    blockedTopHeight: blockedWebInteractionTopHeight
+                    blockedTopHeight: blockedWebInteractionTopHeight,
+                    isFramed: isFramed
                 )
             } else {
                 singlePage
+                    .webPaneFrameStyle(isFramed: isFramed)
             }
 
             if let side = model.splitDropSide {
@@ -1085,31 +1074,33 @@ private struct WebSurface: View {
                 }
             }
         }
-        .background(Color(nsColor: .textBackgroundColor))
+        .background(isFramed ? Color.clear : Color(nsColor: .textBackgroundColor))
     }
 
     @ViewBuilder
     private var singlePage: some View {
-        if let tab = model.activeTab,
-           let engine = tab.engine {
-            WKWebViewHost(
-                webView: engine.webView,
-                blockedLeadingWidth: blockedWebInteractionWidth,
-                blockedTopHeight: blockedWebInteractionTopHeight,
-                onSwipeBack: { [weak model] in
-                    model?.handleNavigationSwipe(.back) ?? false
-                },
-                onSwipeForward: { [weak model] in
-                    model?.handleNavigationSwipe(.forward) ?? false
-                }
-            )
+        ZStack {
+            if let tab = model.activeTab,
+               let engine = tab.engine {
+                WKWebViewHost(
+                    webView: engine.webView,
+                    blockedLeadingWidth: blockedWebInteractionWidth,
+                    blockedTopHeight: blockedWebInteractionTopHeight,
+                    onSwipeBack: { [weak model] in
+                        model?.handleNavigationSwipe(.back) ?? false
+                    },
+                    onSwipeForward: { [weak model] in
+                        model?.handleNavigationSwipe(.forward) ?? false
+                    }
+                )
 
-            if tab.isShowingRestorationPlaceholder {
-                RestoringTabPlaceholder()
-                    .transition(.opacity)
+                if tab.isShowingRestorationPlaceholder {
+                    RestoringTabPlaceholder()
+                        .transition(.opacity)
+                }
+            } else {
+                Color(nsColor: .textBackgroundColor)
             }
-        } else {
-            Color(nsColor: .textBackgroundColor)
         }
     }
 
@@ -1120,9 +1111,29 @@ private struct WebSurface: View {
     }
 
     private var blockedWebInteractionTopHeight: CGFloat {
-        model.tabBarLayout == .horizontal && model.topBarMode == .autoHide && model.isTopBarVisible
-            ? topBarHeight + TopTabBarLayout.floatingInset
-            : 0
+        0
+    }
+}
+
+private extension View {
+    @ViewBuilder
+    func webPaneFrameStyle(isFramed: Bool, isFocused: Bool = false) -> some View {
+        if isFramed {
+            let cornerRadius = GlassWindowFrameLayout.pageCornerRadius
+            self
+                .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
+                .overlay {
+                    RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                        .strokeBorder(
+                            isFocused ? Color.primary.opacity(0.16) : Color.primary.opacity(0.08),
+                            lineWidth: isFocused ? 0.75 : 0.5
+                        )
+                        .allowsHitTesting(false)
+                }
+                .shadow(color: .black.opacity(0.14), radius: 8, y: 2)
+        } else {
+            self
+        }
     }
 }
 
@@ -1133,10 +1144,11 @@ private struct SplitWebSurface: View {
     let ratio: Double
     let blockedLeadingWidth: CGFloat
     let blockedTopHeight: CGFloat
+    let isFramed: Bool
 
     var body: some View {
         GeometryReader { geometry in
-            let dividerWidth: CGFloat = 10
+            let dividerWidth: CGFloat = isFramed ? GlassWindowFrameLayout.inset : 8
             let contentWidth = max(0, geometry.size.width - dividerWidth)
             let leftWidth = contentWidth * ratio
 
@@ -1144,13 +1156,16 @@ private struct SplitWebSurface: View {
                 SplitWebPane(
                     tab: tabs[0],
                     blockedLeadingWidth: blockedLeadingWidth,
-                    blockedTopHeight: blockedTopHeight
+                    blockedTopHeight: blockedTopHeight,
+                    isFramed: isFramed,
+                    isFocused: model.selectedTabID == tabs[0].id
                 )
                 .frame(width: leftWidth)
 
                 SplitResizeHandle(
                     ratio: ratio,
                     availableWidth: contentWidth,
+                    isFramed: isFramed,
                     onChange: { value in
                         model.setSplitRatio(value, for: folderID, persistChange: false)
                     },
@@ -1163,7 +1178,9 @@ private struct SplitWebSurface: View {
                 SplitWebPane(
                     tab: tabs[1],
                     blockedLeadingWidth: 0,
-                    blockedTopHeight: blockedTopHeight
+                    blockedTopHeight: blockedTopHeight,
+                    isFramed: isFramed,
+                    isFocused: model.selectedTabID == tabs[1].id
                 )
                     .frame(width: max(0, contentWidth - leftWidth))
             }
@@ -1175,6 +1192,8 @@ private struct SplitWebPane: View {
     let tab: BrowserTab
     let blockedLeadingWidth: CGFloat
     let blockedTopHeight: CGFloat
+    let isFramed: Bool
+    let isFocused: Bool
 
     var body: some View {
         ZStack {
@@ -1196,33 +1215,50 @@ private struct SplitWebPane: View {
             }
         }
         .clipped()
+        .webPaneFrameStyle(isFramed: isFramed, isFocused: isFocused)
     }
 }
 
 private struct SplitResizeHandle: View {
     let ratio: Double
     let availableWidth: CGFloat
+    let isFramed: Bool
     let onChange: (Double) -> Void
     let onCommit: (Double) -> Void
 
     @State private var startRatio: Double?
     @State private var isDragging = false
+    @State private var isHovering = false
 
     var body: some View {
         ZStack {
-            Rectangle().fill(.separator.opacity(isDragging ? 0.95 : 0.55))
-                .frame(width: isDragging ? 2 : 1)
+            if !isFramed {
+                Rectangle()
+                    .fill(.separator.opacity(isDragging ? 0.95 : 0.55))
+                    .frame(width: isDragging ? 2 : 1)
+            }
             Capsule()
-                .fill(.secondary.opacity(isDragging ? 0.7 : 0.32))
-                .frame(width: 3, height: 34)
+                .fill(.primary.opacity(handleOpacity))
+                .frame(width: isDragging ? 3.5 : 3, height: isHovering || isDragging ? 44 : 32)
+                .animation(.easeOut(duration: 0.14), value: isHovering)
+                .animation(.easeOut(duration: 0.14), value: isDragging)
         }
         .contentShape(Rectangle())
         .onHover { hovering in
-            if !hovering && !isDragging { isDragging = false }
+            isHovering = hovering
+            if hovering {
+                NSCursor.resizeLeftRight.set()
+            } else if !isDragging {
+                NSCursor.arrow.set()
+            }
+        }
+        .onDisappear {
+            if isHovering || isDragging { NSCursor.arrow.set() }
         }
         .gesture(
             DragGesture(minimumDistance: 0)
                 .onChanged { value in
+                    NSCursor.resizeLeftRight.set()
                     if startRatio == nil { startRatio = ratio }
                     isDragging = true
                     guard let startRatio, availableWidth > 0 else { return }
@@ -1234,10 +1270,17 @@ private struct SplitResizeHandle: View {
                     onCommit(resolved)
                     startRatio = nil
                     isDragging = false
+                    if !isHovering { NSCursor.arrow.set() }
                 }
         )
         .accessibilityLabel("Resize split view")
         .accessibilityHint("Drag left or right to change the page widths")
+    }
+
+    private var handleOpacity: Double {
+        if isDragging { return 0.55 }
+        if isHovering { return 0.38 }
+        return isFramed ? 0.18 : 0.28
     }
 }
 

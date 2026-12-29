@@ -18,15 +18,18 @@ struct HorizontalTabsTests {
         #expect(prefs.layout == .vertical)
         #expect(prefs.horizontalStyle == .standard)
         #expect(!prefs.showsGlassWindowFrame)
+        #expect(!prefs.showsGlassFrameWithHiddenSidebar)
 
         prefs.layout = .horizontal
         prefs.horizontalStyle = .minimal
         prefs.showsGlassWindowFrame = true
+        prefs.showsGlassFrameWithHiddenSidebar = true
 
         let reloaded = BrowserTabBarPreferences(defaults: defaults)
         #expect(reloaded.layout == .horizontal)
         #expect(reloaded.horizontalStyle == .minimal)
         #expect(reloaded.showsGlassWindowFrame)
+        #expect(reloaded.showsGlassFrameWithHiddenSidebar)
     }
 
     @Test
@@ -218,6 +221,28 @@ struct HorizontalTabsTests {
 
         model.setHorizontalTabBarStyle(.minimal)
         #expect(!model.usesInlineTopOmnibox)
+    }
+
+    @Test
+    func glassWindowFrameHidesWhenSidebarIsAutoHiddenUnlessOptedIn() {
+        let (model, cleanup) = makeModel()
+        defer { cleanup() }
+
+        #expect(!model.isGlassWindowFrameActive)
+
+        model.setShowsGlassWindowFrame(true)
+        #expect(model.isGlassWindowFrameActive)
+
+        model.toggleSidebarMode()
+        #expect(model.sidebarMode == .autoHide)
+        #expect(!model.isGlassWindowFrameActive)
+
+        model.setShowsGlassFrameWithHiddenSidebar(true)
+        #expect(model.isGlassWindowFrameActive)
+
+        model.setShowsGlassFrameWithHiddenSidebar(false)
+        model.setTabBarLayout(.horizontal)
+        #expect(model.isGlassWindowFrameActive)
     }
 
     private func makeModel() -> (BrowserWindowModel, () -> Void) {

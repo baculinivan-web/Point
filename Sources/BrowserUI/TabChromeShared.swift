@@ -203,11 +203,14 @@ struct DownloadsToolbarButton: View {
     }
 }
 
-/// Compact media playback pill for the horizontal toolbar.
+/// Compact Liquid Glass media playback pill for the horizontal toolbar.
 struct CompactMediaPill: View {
     let model: BrowserWindowModel
     let tab: BrowserTab
     var showsTitle = true
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var isHovering = false
 
     var body: some View {
         HStack(spacing: 4) {
@@ -251,14 +254,46 @@ struct CompactMediaPill: View {
                     tab.mediaPlayback?.isPlaying == true ? "media_pause" : "media_play"
                 )
             )
+
+            if isHovering {
+                Button {
+                    withAnimation(reduceMotion ? nil : .easeOut(duration: 0.16)) {
+                        model.dismissMediaPlayer(for: tab.id)
+                    }
+                } label: {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 8.5, weight: .bold))
+                        .foregroundStyle(.secondary)
+                        .frame(width: 18, height: 18)
+                        .contentShape(Circle())
+                }
+                .buttonStyle(SidebarControlStyle())
+                .help(BrowserLocalization.string("media_hide_player"))
+                .accessibilityLabel(BrowserLocalization.string("media_hide_player"))
+                .transition(.opacity.combined(with: .scale(scale: 0.85)))
+            }
         }
         .padding(.leading, 6)
-        .padding(.trailing, 3)
+        .padding(.trailing, isHovering ? 4 : 3)
         .frame(height: 26)
-        .background(.primary.opacity(0.08), in: Capsule())
-        .overlay {
-            Capsule()
-                .strokeBorder(.primary.opacity(0.08), lineWidth: 0.75)
+        .browserInteractiveGlass(cornerRadius: 13)
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.14), value: isHovering)
+        .onHover { isHovering = $0 }
+        .contextMenu {
+            Button(BrowserLocalization.string("media_open_tab")) {
+                model.selectTab(tab.id)
+            }
+            Button(
+                BrowserLocalization.string(
+                    tab.mediaPlayback?.isPlaying == true ? "media_pause" : "media_play"
+                )
+            ) {
+                model.toggleMediaPlayback(for: tab.id)
+            }
+            Divider()
+            Button(BrowserLocalization.string("media_hide_player")) {
+                model.dismissMediaPlayer(for: tab.id)
+            }
         }
     }
 }

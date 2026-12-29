@@ -413,8 +413,11 @@ private struct SidebarMediaPlayer: View {
     let model: BrowserWindowModel
     let tab: BrowserTab
 
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var isHovering = false
+
     var body: some View {
-        HStack(spacing: 5) {
+        HStack(spacing: 4) {
             Button {
                 model.selectTab(tab.id)
             } label: {
@@ -447,23 +450,55 @@ private struct SidebarMediaPlayer: View {
                 Image(systemName: tab.mediaPlayback?.isPlaying == true
                     ? "pause.fill" : "play.fill")
                     .font(.system(size: 12, weight: .semibold))
-                    .frame(width: 30, height: 30)
+                    .frame(width: 28, height: 28)
                     .contentShape(Circle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(SidebarControlStyle())
             .help(BrowserLocalization.string(tab.mediaPlayback?.isPlaying == true
                 ? "media_pause" : "media_play"))
             .accessibilityLabel(BrowserLocalization.string(
                 tab.mediaPlayback?.isPlaying == true ? "media_pause" : "media_play"
             ))
+
+            if isHovering {
+                Button {
+                    withAnimation(reduceMotion ? nil : .easeOut(duration: 0.16)) {
+                        model.dismissMediaPlayer(for: tab.id)
+                    }
+                } label: {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 9.5, weight: .bold))
+                        .foregroundStyle(.secondary)
+                        .frame(width: 24, height: 24)
+                        .contentShape(Circle())
+                }
+                .buttonStyle(SidebarControlStyle())
+                .help(BrowserLocalization.string("media_hide_player"))
+                .accessibilityLabel(BrowserLocalization.string("media_hide_player"))
+                .transition(.opacity.combined(with: .scale(scale: 0.85)))
+            }
         }
         .padding(.leading, 9)
-        .padding(.trailing, 5)
+        .padding(.trailing, 6)
         .frame(height: 48)
-        .background(.primary.opacity(0.18), in: RoundedRectangle(cornerRadius: 11))
-        .overlay {
-            RoundedRectangle(cornerRadius: 11)
-                .strokeBorder(.primary.opacity(0.12), lineWidth: 1)
+        .browserInteractiveGlass(cornerRadius: 12)
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.14), value: isHovering)
+        .onHover { isHovering = $0 }
+        .contextMenu {
+            Button(BrowserLocalization.string("media_open_tab")) {
+                model.selectTab(tab.id)
+            }
+            Button(
+                BrowserLocalization.string(
+                    tab.mediaPlayback?.isPlaying == true ? "media_pause" : "media_play"
+                )
+            ) {
+                model.toggleMediaPlayback(for: tab.id)
+            }
+            Divider()
+            Button(BrowserLocalization.string("media_hide_player")) {
+                model.dismissMediaPlayer(for: tab.id)
+            }
         }
     }
 }

@@ -276,6 +276,16 @@ public struct BrowserSettingsView: View {
                     )
                 )
 
+                if model.showsGlassWindowFrame {
+                    Toggle(
+                        BrowserLocalization.string("glass_frame_with_hidden_sidebar"),
+                        isOn: Binding(
+                            get: { model.showsGlassFrameWithHiddenSidebar },
+                            set: { model.setShowsGlassFrameWithHiddenSidebar($0) }
+                        )
+                    )
+                }
+
                 Text(BrowserLocalization.string("glass_window_frame_detail"))
                     .font(.caption)
                     .foregroundStyle(.secondary)

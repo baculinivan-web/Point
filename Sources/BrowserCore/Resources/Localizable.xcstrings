@@ -6807,10 +6807,22 @@
         "ru": { "stringUnit": { "state": "translated", "value": "Стеклянная рамка вокруг окна" } }
       }
     },
+    "glass_frame_with_hidden_sidebar": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Show Frame When Sidebar Is Hidden" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Показывать рамку при скрытом сайдбаре" } }
+      }
+    },
     "glass_window_frame_detail": {
       "localizations": {
         "en": { "stringUnit": { "state": "translated", "value": "Wraps the page in a thin Liquid Glass border and rounds all four page corners, even with the sidebar or tab bar open." } },
         "ru": { "stringUnit": { "state": "translated", "value": "Окружает страницу тонкой стеклянной рамкой Liquid Glass и скругляет все четыре угла страницы, включая верхние при открытом сайдбаре или панели вкладок." } }
+      }
+    },
+    "media_hide_player": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Hide Mini Player" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Скрыть мини-плеер" } }
       }
     }
   },

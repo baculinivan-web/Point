@@ -239,6 +239,7 @@ public final class BrowserTabBarPreferences {
     public static let layoutDefaultsKey = "BrowserTabBarLayout"
     public static let horizontalStyleDefaultsKey = "BrowserHorizontalTabBarStyle"
     public static let glassWindowFrameDefaultsKey = "BrowserShowsGlassWindowFrame"
+    public static let glassFrameWithHiddenSidebarDefaultsKey = "BrowserShowsGlassFrameWithHiddenSidebar"
     public static let shared = BrowserTabBarPreferences()
 
     @ObservationIgnored private let defaults: UserDefaults
@@ -264,6 +265,16 @@ public final class BrowserTabBarPreferences {
         }
     }
 
+    public var showsGlassFrameWithHiddenSidebar: Bool {
+        didSet {
+            guard showsGlassFrameWithHiddenSidebar != oldValue else { return }
+            defaults.set(
+                showsGlassFrameWithHiddenSidebar,
+                forKey: Self.glassFrameWithHiddenSidebarDefaultsKey
+            )
+        }
+    }
+
     public init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
         self.layout = defaults
@@ -275,6 +286,9 @@ public final class BrowserTabBarPreferences {
             .flatMap(HorizontalTabBarStyle.init(rawValue:))
             ?? .standard
         self.showsGlassWindowFrame = defaults.bool(forKey: Self.glassWindowFrameDefaultsKey)
+        self.showsGlassFrameWithHiddenSidebar = defaults.bool(
+            forKey: Self.glassFrameWithHiddenSidebarDefaultsKey
+        )
     }
 }
 
@@ -297,6 +311,7 @@ public final class BrowserWindowModel: WebEngineEventSink {
     public private(set) var selectedTabIDs: Set<TabID> = []
     public private(set) var draggingTabIDs: Set<TabID> = []
     public private(set) var draggingFolderID: TabFolderID?
+    public private(set) var dismissedMediaTabIDs: Set<TabID> = []
     /// The pane a sidebar tab drag would land in, while it hovers the page area.
     public private(set) var splitDropSide: SplitPaneSide?
     /// Frame of the page area in window coordinates, published by the web surface.
@@ -457,6 +472,19 @@ public final class BrowserWindowModel: WebEngineEventSink {
         tabBarPreferences.showsGlassWindowFrame
     }
 
+    public var showsGlassFrameWithHiddenSidebar: Bool {
+        tabBarPreferences.showsGlassFrameWithHiddenSidebar
+    }
+
+    /// Whether the glass window frame and rounded page corners are currently active.
+    public var isGlassWindowFrameActive: Bool {
+        guard showsGlassWindowFrame else { return false }
+        if tabBarLayout == .vertical, sidebarMode == .autoHide {
+            return showsGlassFrameWithHiddenSidebar
+        }
+        return true
+    }
+
     public var isTopChromeVisible: Bool {
         tabBarLayout == .horizontal
     }
@@ -492,6 +520,10 @@ public final class BrowserWindowModel: WebEngineEventSink {
 
     public func setShowsGlassWindowFrame(_ enabled: Bool) {
         tabBarPreferences.showsGlassWindowFrame = enabled
+    }
+
+    public func setShowsGlassFrameWithHiddenSidebar(_ enabled: Bool) {
+        tabBarPreferences.showsGlassFrameWithHiddenSidebar = enabled
     }
 
     public func toggleGlassWindowFrame() {
@@ -545,7 +577,11 @@ public final class BrowserWindowModel: WebEngineEventSink {
 
     public var sidebarMediaTab: BrowserTab? {
         tabs
-            .filter { $0.engine != nil && $0.mediaPlayback != nil }
+            .filter {
+                $0.engine != nil
+                    && $0.mediaPlayback != nil
+                    && !dismissedMediaTabIDs.contains($0.id)
+            }
             .sorted { lhs, rhs in
                 if lhs.mediaPlayback?.isPlaying != rhs.mediaPlayback?.isPlaying {
                     return lhs.mediaPlayback?.isPlaying == true
@@ -556,6 +592,10 @@ public final class BrowserWindowModel: WebEngineEventSink {
                 return lhs.lastInteractionAt > rhs.lastInteractionAt
             }
             .first
+    }
+
+    public func dismissMediaPlayer(for id: TabID) {
+        dismissedMediaTabIDs.insert(id)
     }
 
     public var selectedSpace: TabSpace? {
@@ -2256,6 +2296,10 @@ public final class BrowserWindowModel: WebEngineEventSink {
         }
         let nextMedia = session.mediaPlayback
         if tab.mediaPlayback != nextMedia {
+            let becamePlaying = (tab.mediaPlayback?.isPlaying != true) && (nextMedia?.isPlaying == true)
+            if nextMedia == nil || becamePlaying {
+                dismissedMediaTabIDs.remove(tab.id)
+            }
             tab.mediaPlayback = nextMedia
             didChangeExtensionMetadata = true
         }
