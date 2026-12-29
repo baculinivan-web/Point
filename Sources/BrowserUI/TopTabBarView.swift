@@ -53,48 +53,42 @@ struct TopTabBarView: View {
     }
 
     var body: some View {
-        Group {
-            if model.topBarMode == .pinned {
-                barBase
-                    .browserTintedGlass(tint: glassTint)
-                    .background {
-                        if isFullScreen, !reduceTransparency {
-                            FullScreenPanelBackdropView()
+        barBase
+            .background {
+                if !model.showsGlassWindowFrame {
+                    Color.clear
+                        .browserTintedGlass(tint: glassTint)
+                        .background {
+                            if isFullScreen, !reduceTransparency {
+                                FullScreenPanelBackdropView()
+                            }
                         }
-                    }
-                    .overlay(alignment: .bottom) {
-                        Rectangle()
-                            .fill(.primary.opacity(colorScheme == .dark ? 0.14 : 0.10))
-                            .frame(height: 0.5)
-                    }
-                    .contentShape(Rectangle())
-            } else {
-                barBase
-                    .browserGlassSurface(cornerRadius: 16)
-                    .overlay {
-                        RoundedRectangle(cornerRadius: 16, style: .continuous)
-                            .strokeBorder(.primary.opacity(colorScheme == .dark ? 0.14 : 0.09), lineWidth: 0.75)
-                    }
-                    .shadow(color: .black.opacity(0.18), radius: 22, y: 8)
-                    .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                }
             }
-        }
-        .overlay(alignment: .topLeading) {
-            if !reorderState.isDragging,
-               let hoveredID = hoverState.presentedTabID,
-               let tab = model.tabs.first(where: { $0.id == hoveredID }),
-               !hoverState.anchorFrame.isEmpty {
-                HorizontalTabHoverCard(
-                    tab: tab,
-                    anchorFrame: hoverState.anchorFrame,
-                    containerWidth: barWidth
-                )
-                .transition(.opacity.combined(with: .scale(scale: 0.97, anchor: .top)))
-                .zIndex(90)
+            .overlay(alignment: .bottom) {
+                if !model.showsGlassWindowFrame {
+                    Rectangle()
+                        .fill(.primary.opacity(colorScheme == .dark ? 0.14 : 0.10))
+                        .frame(height: 0.5)
+                }
             }
-        }
-        .animation(reduceMotion ? nil : .easeOut(duration: 0.14), value: hoverState.presentedTabID)
-        .simultaneousGesture(tabReorderGesture)
+            .contentShape(Rectangle())
+            .overlay(alignment: .topLeading) {
+                if !reorderState.isDragging,
+                   let hoveredID = hoverState.presentedTabID,
+                   let tab = model.tabs.first(where: { $0.id == hoveredID }),
+                   !hoverState.anchorFrame.isEmpty {
+                    HorizontalTabHoverCard(
+                        tab: tab,
+                        anchorFrame: hoverState.anchorFrame,
+                        containerWidth: barWidth
+                    )
+                    .transition(.opacity.combined(with: .scale(scale: 0.97, anchor: .top)))
+                    .zIndex(90)
+                }
+            }
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.14), value: hoverState.presentedTabID)
+            .simultaneousGesture(tabReorderGesture)
     }
 
     private var glassTint: Color {
@@ -160,7 +154,7 @@ struct TopTabBarView: View {
     private var leadingTrafficLightSpace: CGFloat {
         WindowTrafficLightLayout.horizontalLeadingInset(
             style: style,
-            isFloating: model.topBarMode == .autoHide,
+            isFloating: false,
             isFullScreen: isFullScreen
         )
     }
@@ -214,33 +208,7 @@ private extension TopTabBarView {
 
     var standardNavigationToolbarRow: some View {
         HStack(spacing: 6) {
-            HStack(spacing: 2) {
-                Button {
-                    model.toggleTopBarMode()
-                } label: {
-                    Image(
-                        systemName: model.topBarMode == .autoHide
-                            ? "pin"
-                            : "rectangle.topthird.inset.filled"
-                    )
-                    .font(.system(size: 12, weight: .medium))
-                    .frame(width: 28, height: 28)
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(SidebarControlStyle())
-                .help(
-                    model.topBarMode == .autoHide
-                        ? BrowserLocalization.string("pin_top_bar_shortcut")
-                        : BrowserLocalization.string("hide_top_bar_shortcut")
-                )
-                .accessibilityLabel(
-                    model.topBarMode == .autoHide
-                        ? BrowserLocalization.string("pin_top_bar")
-                        : BrowserLocalization.string("hide_top_bar")
-                )
-
-                BrowserNavigationButtons(model: model, buttonWidth: 28, buttonHeight: 28)
-            }
+            BrowserNavigationButtons(model: model, buttonWidth: 28, buttonHeight: 28)
 
             Spacer(minLength: 8)
 
@@ -278,20 +246,6 @@ private extension TopTabBarView {
         HStack(spacing: 5) {
             WindowDragHandle()
                 .frame(width: leadingTrafficLightSpace)
-
-            if model.topBarMode == .autoHide {
-                Button {
-                    model.toggleTopBarMode()
-                } label: {
-                    Image(systemName: "pin")
-                        .font(.system(size: 11.5, weight: .medium))
-                        .frame(width: 24, height: 28)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(SidebarControlStyle())
-                .help(BrowserLocalization.string("pin_top_bar_shortcut"))
-                .accessibilityLabel(BrowserLocalization.string("pin_top_bar"))
-            }
 
             BrowserNavigationButtons(
                 model: model,

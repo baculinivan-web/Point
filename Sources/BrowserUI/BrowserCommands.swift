@@ -110,14 +110,22 @@ public struct BrowserCommands: Commands {
             }
             .keyboardShortcut("j", modifiers: [.command, .shift])
 
-            Button(
-                BrowserLocalization.string(
-                    model?.tabBarLayout == .horizontal ? "toggle_top_bar" : "toggle_sidebar"
-                )
-            ) {
+            Button(BrowserLocalization.string("toggle_sidebar")) {
                 model?.toggleChromeMode()
             }
             .keyboardShortcut("s", modifiers: [.command])
+            .disabled(model == nil || model?.tabBarLayout == .horizontal)
+
+            Button {
+                model?.toggleGlassWindowFrame()
+            } label: {
+                if model?.showsGlassWindowFrame == true {
+                    Label(BrowserLocalization.string("glass_window_frame"), systemImage: "checkmark")
+                } else {
+                    Text(BrowserLocalization.string("glass_window_frame"))
+                }
+            }
+            .disabled(model == nil)
 
             Menu(BrowserLocalization.string("tab_bar_layout_menu")) {
                 Button {

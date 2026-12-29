@@ -238,6 +238,7 @@ public final class BrowserMemoryStatus {
 public final class BrowserTabBarPreferences {
     public static let layoutDefaultsKey = "BrowserTabBarLayout"
     public static let horizontalStyleDefaultsKey = "BrowserHorizontalTabBarStyle"
+    public static let glassWindowFrameDefaultsKey = "BrowserShowsGlassWindowFrame"
     public static let shared = BrowserTabBarPreferences()
 
     @ObservationIgnored private let defaults: UserDefaults
@@ -256,6 +257,13 @@ public final class BrowserTabBarPreferences {
         }
     }
 
+    public var showsGlassWindowFrame: Bool {
+        didSet {
+            guard showsGlassWindowFrame != oldValue else { return }
+            defaults.set(showsGlassWindowFrame, forKey: Self.glassWindowFrameDefaultsKey)
+        }
+    }
+
     public init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
         self.layout = defaults
@@ -266,6 +274,7 @@ public final class BrowserTabBarPreferences {
             .string(forKey: Self.horizontalStyleDefaultsKey)
             .flatMap(HorizontalTabBarStyle.init(rawValue:))
             ?? .standard
+        self.showsGlassWindowFrame = defaults.bool(forKey: Self.glassWindowFrameDefaultsKey)
     }
 }
 
@@ -444,8 +453,12 @@ public final class BrowserWindowModel: WebEngineEventSink {
         tabBarPreferences.horizontalStyle
     }
 
+    public var showsGlassWindowFrame: Bool {
+        tabBarPreferences.showsGlassWindowFrame
+    }
+
     public var isTopChromeVisible: Bool {
-        tabBarLayout == .horizontal && isTopBarVisible
+        tabBarLayout == .horizontal
     }
 
     /// Whether `⌘L` / clicking the address bar edits inline inside the top
@@ -459,14 +472,15 @@ public final class BrowserWindowModel: WebEngineEventSink {
     public var showsWindowTrafficLights: Bool {
         switch tabBarLayout {
         case .vertical: isSidebarVisible
-        case .horizontal: isTopBarVisible
+        case .horizontal: true
         }
     }
 
     public func setTabBarLayout(_ layout: TabBarLayout) {
         tabBarPreferences.layout = layout
         if layout == .horizontal {
-            isTopBarVisible = topBarMode == .pinned
+            topBarMode = .pinned
+            isTopBarVisible = true
         } else {
             isSidebarVisible = sidebarMode == .pinned
         }
@@ -474,6 +488,14 @@ public final class BrowserWindowModel: WebEngineEventSink {
 
     public func setHorizontalTabBarStyle(_ style: HorizontalTabBarStyle) {
         tabBarPreferences.horizontalStyle = style
+    }
+
+    public func setShowsGlassWindowFrame(_ enabled: Bool) {
+        tabBarPreferences.showsGlassWindowFrame = enabled
+    }
+
+    public func toggleGlassWindowFrame() {
+        setShowsGlassWindowFrame(!showsGlassWindowFrame)
     }
 
     public func toggleTabBarLayout() {
@@ -2113,30 +2135,22 @@ public final class BrowserWindowModel: WebEngineEventSink {
     }
 
     public func toggleChromeMode() {
-        if tabBarLayout == .horizontal {
-            toggleTopBarMode()
-        } else {
-            toggleSidebarMode()
-        }
+        guard tabBarLayout == .vertical else { return }
+        toggleSidebarMode()
     }
 
     public func toggleTopBarMode() {
-        guard previewTab == nil else { return }
-        topBarMode = topBarMode == .pinned ? .autoHide : .pinned
-        isTopBarVisible = topBarMode == .pinned
+        topBarMode = .pinned
+        isTopBarVisible = true
     }
 
     public func showAutoHideTopBar() {
-        guard previewTab == nil, topBarMode == .autoHide else { return }
         isTopBarVisible = true
     }
 
     public func hideAutoHideTopBar() {
-        guard topBarMode == .autoHide,
-              !isOmniboxPresented,
-              !isDownloadsPresented
-        else { return }
-        isTopBarVisible = false
+        topBarMode = .pinned
+        isTopBarVisible = true
     }
 
     public func toggleSidebarMode() {

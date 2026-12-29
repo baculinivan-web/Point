@@ -267,6 +267,21 @@ public struct BrowserSettingsView: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
 
+            Section(BrowserLocalization.string("window_frame_section")) {
+                Toggle(
+                    BrowserLocalization.string("glass_window_frame"),
+                    isOn: Binding(
+                        get: { model.showsGlassWindowFrame },
+                        set: { model.setShowsGlassWindowFrame($0) }
+                    )
+                )
+
+                Text(BrowserLocalization.string("glass_window_frame_detail"))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
             Section(BrowserLocalization.string("fullscreen_panels")) {
                 Text(BrowserLocalization.string("fullscreen_panels_detail"))
                     .font(.caption)

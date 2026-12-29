@@ -17,17 +17,20 @@ struct HorizontalTabsTests {
         let prefs = BrowserTabBarPreferences(defaults: defaults)
         #expect(prefs.layout == .vertical)
         #expect(prefs.horizontalStyle == .standard)
+        #expect(!prefs.showsGlassWindowFrame)
 
         prefs.layout = .horizontal
         prefs.horizontalStyle = .minimal
+        prefs.showsGlassWindowFrame = true
 
         let reloaded = BrowserTabBarPreferences(defaults: defaults)
         #expect(reloaded.layout == .horizontal)
         #expect(reloaded.horizontalStyle == .minimal)
+        #expect(reloaded.showsGlassWindowFrame)
     }
 
     @Test
-    func chromeAutoHideIsIndependentPerLayout() {
+    func sidebarAutoHidesWhileHorizontalBarStaysPinned() {
         let (model, cleanup) = makeModel()
         defer { cleanup() }
 
@@ -46,10 +49,13 @@ struct HorizontalTabsTests {
         #expect(model.isTopBarVisible)
         #expect(model.showsWindowTrafficLights)
 
+        // Horizontal tab bar does not have a hidden / auto-hide mode.
         model.toggleChromeMode()
-        #expect(model.topBarMode == .autoHide)
-        #expect(!model.isTopBarVisible)
-        #expect(!model.showsWindowTrafficLights)
+        model.toggleTopBarMode()
+        model.hideAutoHideTopBar()
+        #expect(model.topBarMode == .pinned)
+        #expect(model.isTopBarVisible)
+        #expect(model.showsWindowTrafficLights)
 
         model.presentDownloads()
         #expect(model.isTopBarVisible)
@@ -195,7 +201,7 @@ struct HorizontalTabsTests {
     }
 
     @Test
-    func inlineOmniboxAppliesToStandardHorizontalBarAndRevealsAutoHiddenChrome() {
+    func inlineOmniboxAppliesToStandardHorizontalBarOnly() {
         let (model, cleanup) = makeModel()
         defer { cleanup() }
 
@@ -204,10 +210,6 @@ struct HorizontalTabsTests {
         model.setTabBarLayout(.horizontal)
         model.setHorizontalTabBarStyle(.standard)
         #expect(model.usesInlineTopOmnibox)
-
-        model.toggleTopBarMode()
-        #expect(model.topBarMode == .autoHide)
-        #expect(!model.isTopBarVisible)
 
         model.presentOmnibox(clearText: false)
         #expect(model.isOmniboxPresented)

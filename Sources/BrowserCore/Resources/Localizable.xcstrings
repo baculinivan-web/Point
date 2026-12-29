@@ -6794,6 +6794,24 @@
         "en": { "stringUnit": { "state": "translated", "value": "Reload Needed" } },
         "ru": { "stringUnit": { "state": "translated", "value": "Требуется перезагрузка" } }
       }
+    },
+    "window_frame_section": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Window Frame" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Рамка окна" } }
+      }
+    },
+    "glass_window_frame": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Glass Window Frame" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Стеклянная рамка вокруг окна" } }
+      }
+    },
+    "glass_window_frame_detail": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Wraps the page in a thin Liquid Glass border and rounds all four page corners, even with the sidebar or tab bar open." } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Окружает страницу тонкой стеклянной рамкой Liquid Glass и скругляет все четыре угла страницы, включая верхние при открытом сайдбаре или панели вкладок." } }
+      }
     }
   },
   "version": "1.0"

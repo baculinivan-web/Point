@@ -32,10 +32,15 @@ struct SidebarView: View {
         Group {
             if model.sidebarMode == .pinned {
                 sidebarBase
-                    .browserTintedGlass(tint: Color.accentColor.opacity(0.05))
                     .background {
-                        if isFullScreen, !reduceTransparency {
-                            FullScreenPanelBackdropView()
+                        if !model.showsGlassWindowFrame {
+                            Color.clear
+                                .browserTintedGlass(tint: Color.accentColor.opacity(0.05))
+                                .background {
+                                    if isFullScreen, !reduceTransparency {
+                                        FullScreenPanelBackdropView()
+                                    }
+                                }
                         }
                     }
                     .contentShape(Rectangle())

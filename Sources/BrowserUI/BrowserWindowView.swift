@@ -3,6 +3,11 @@ import BrowserCore
 import BrowserEngine
 import SwiftUI
 
+enum GlassWindowFrameLayout {
+    static let inset: CGFloat = 8
+    static let pageCornerRadius: CGFloat = 14
+}
+
 enum SidebarLayout {
     static let defaultsKey = "BrowserSidebarWidth"
     static let defaultWidth = 300.0
@@ -31,6 +36,7 @@ public struct BrowserWindowView: View {
     private let onCancelUpdateDownload: () -> Void
     private let onRevealDownloadedUpdate: () -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.scenePhase) private var scenePhase
     @AppStorage(SidebarLayout.defaultsKey) private var storedSidebarWidth =
         SidebarLayout.defaultWidth
@@ -64,34 +70,43 @@ public struct BrowserWindowView: View {
 
     public var body: some View {
         ZStack(alignment: .topLeading) {
-            WebSurface(
-                model: model,
-                sidebarWidth: sidebarWidth,
-                topBarHeight: topBarHeight
-            )
-                .padding(.leading, pinnedLeadingInset)
-                .padding(.top, pinnedTopInset)
-                .padding(.trailing, extensionSidePanelWidth)
-                .clipShape(
-                    LeadingRoundedRectangle(
-                        radius: pinnedLeadingInset > 0 ? 18 : 0
+            if model.showsGlassWindowFrame {
+                Color.clear
+                    .browserTintedGlass(
+                        tint: model.isPrivate
+                            ? Color.purple.opacity(0.08)
+                            : Color.accentColor.opacity(0.04)
                     )
-                )
+                    .background {
+                        if isFullScreen, !reduceTransparency {
+                            FullScreenPanelBackdropView()
+                        }
+                    }
+                    .ignoresSafeArea()
+            }
+
+            webPageSurface
+                .padding(.leading, webLeadingInset)
+                .padding(.top, webTopInset)
+                .padding(.trailing, webTrailingInset)
+                .padding(.bottom, webBottomInset)
                 .ignoresSafeArea()
 
             if let panel = model.extensionSidePanel, !model.isPrivate {
                 BrowserExtensionSidePanelView(model: model, panel: panel)
                     .frame(width: extensionSidePanelWidth)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .trailing)
-                    .padding(.top, pinnedTopInset)
+                    .padding(.top, webTopInset)
+                    .padding(.trailing, glassFrameInset)
+                    .padding(.bottom, glassFrameInset)
                     .ignoresSafeArea()
                     .zIndex(6)
             }
 
             ChromeWebStoreInstallBanner(model: model)
-                .padding(.leading, pinnedLeadingInset)
-                .padding(.top, pinnedTopInset)
-                .padding(.trailing, extensionSidePanelWidth)
+                .padding(.leading, webLeadingInset)
+                .padding(.top, webTopInset)
+                .padding(.trailing, webTrailingInset)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
                 .zIndex(5)
 
@@ -149,10 +164,6 @@ public struct BrowserWindowView: View {
                         }
                     }
             } else {
-                if model.topBarMode == .autoHide, model.previewTab == nil {
-                    topEdgeSensor
-                }
-
                 TopTabBarView(
                     model: model,
                     isFullScreen: isFullScreen,
@@ -164,28 +175,10 @@ public struct BrowserWindowView: View {
                 }
                     .frame(maxWidth: .infinity)
                     .frame(height: topBarHeight)
-                    .padding(
-                        .horizontal,
-                        model.topBarMode == .pinned ? 0 : TopTabBarLayout.floatingInset
-                    )
-                    .padding(
-                        .top,
-                        model.topBarMode == .pinned ? 0 : TopTabBarLayout.floatingInset
-                    )
                     .ignoresSafeArea()
-                    .offset(y: topBarOffset)
-                    .opacity(model.isTopBarVisible ? 1 : 0)
-                    .allowsHitTesting(model.isTopBarVisible && model.previewTab == nil)
-                    .accessibilityHidden(!model.isTopBarVisible || model.previewTab != nil)
+                    .allowsHitTesting(model.previewTab == nil)
+                    .accessibilityHidden(model.previewTab != nil)
                     .zIndex(7)
-                    .onContinuousHover { phase in
-                        switch phase {
-                        case .active:
-                            hideTask?.cancel()
-                        case .ended:
-                            scheduleTopBarHide()
-                        }
-                    }
             }
 
             if model.previewTab != nil {
@@ -395,6 +388,10 @@ public struct BrowserWindowView: View {
             reduceMotion ? nil : .easeInOut(duration: 0.18),
             value: model.horizontalTabBarStyle
         )
+        .animation(
+            reduceMotion ? nil : .easeInOut(duration: 0.20),
+            value: model.showsGlassWindowFrame
+        )
         .animation(reduceMotion ? nil : .easeOut(duration: 0.14), value: model.isOmniboxPresented)
         .animation(reduceMotion ? nil : .easeOut(duration: 0.14), value: model.mediaPermissionPrompt?.id)
         .animation(reduceMotion ? nil : .easeOut(duration: 0.14), value: model.isSitePermissionsPresented)
@@ -476,11 +473,55 @@ public struct BrowserWindowView: View {
         CGFloat(SidebarLayout.clamp(liveSidebarWidth ?? storedSidebarWidth))
     }
 
-    private var isFloatingChrome: Bool {
-        switch model.tabBarLayout {
-        case .vertical: model.sidebarMode == .autoHide
-        case .horizontal: model.topBarMode == .autoHide
+    @ViewBuilder
+    private var webPageSurface: some View {
+        let surface = WebSurface(
+            model: model,
+            sidebarWidth: sidebarWidth,
+            topBarHeight: topBarHeight
+        )
+        if model.showsGlassWindowFrame {
+            let cornerRadius = GlassWindowFrameLayout.pageCornerRadius
+            surface
+                .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
+                .overlay {
+                    RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                        .strokeBorder(.primary.opacity(0.08), lineWidth: 0.5)
+                        .allowsHitTesting(false)
+                }
+                .shadow(color: .black.opacity(0.14), radius: 8, y: 2)
+        } else {
+            surface
+                .clipShape(
+                    LeadingRoundedRectangle(
+                        radius: pinnedLeadingInset > 0 ? 18 : 0
+                    )
+                )
         }
+    }
+
+    private var glassFrameInset: CGFloat {
+        model.showsGlassWindowFrame ? GlassWindowFrameLayout.inset : 0
+    }
+
+    private var webLeadingInset: CGFloat {
+        pinnedLeadingInset > 0 ? pinnedLeadingInset : glassFrameInset
+    }
+
+    private var webTopInset: CGFloat {
+        pinnedTopInset > 0 ? pinnedTopInset : glassFrameInset
+    }
+
+    private var webTrailingInset: CGFloat {
+        extensionSidePanelWidth + glassFrameInset
+    }
+
+    private var webBottomInset: CGFloat {
+        glassFrameInset
+    }
+
+    private var isFloatingChrome: Bool {
+        model.tabBarLayout == .vertical && model.sidebarMode == .autoHide
     }
 
     private var topBarHeight: CGFloat {
@@ -492,16 +533,16 @@ public struct BrowserWindowView: View {
     }
 
     private var pinnedTopInset: CGFloat {
-        model.tabBarLayout == .horizontal && model.topBarMode == .pinned ? topBarHeight : 0
+        model.tabBarLayout == .horizontal ? topBarHeight : 0
     }
 
     private var downloadIndicatorLeadingInset: CGFloat {
         if model.tabBarLayout == .horizontal {
-            return 14
+            return glassFrameInset + 14
         }
         return model.sidebarMode == .pinned
             ? sidebarWidth + 14
-            : SidebarLayout.floatingInset + 4
+            : max(SidebarLayout.floatingInset + 4, glassFrameInset + 14)
     }
 
     private var sidebarOffset: CGFloat {
@@ -509,13 +550,6 @@ public struct BrowserWindowView: View {
         return model.isSidebarVisible
             ? 0
             : -(sidebarWidth + SidebarLayout.floatingInset * 2)
-    }
-
-    private var topBarOffset: CGFloat {
-        guard !reduceMotion else { return 0 }
-        return model.isTopBarVisible
-            ? 0
-            : -(topBarHeight + TopTabBarLayout.floatingInset * 2)
     }
 
     private var edgeSensor: some View {
@@ -533,35 +567,12 @@ public struct BrowserWindowView: View {
             }
     }
 
-    private var topEdgeSensor: some View {
-        EdgeHoverSensor {
-            hideTask?.cancel()
-            model.showAutoHideTopBar()
-        }
-            .frame(maxWidth: .infinity)
-            .frame(height: isFullScreen ? 2 : 18)
-            .ignoresSafeArea()
-            .zIndex(6)
-            .onTapGesture {
-                model.showAutoHideTopBar()
-            }
-    }
-
     private func scheduleHide() {
         hideTask?.cancel()
         hideTask = Task { @MainActor in
             try? await Task.sleep(for: .milliseconds(350))
             guard !Task.isCancelled else { return }
             model.hideAutoHideSidebar()
-        }
-    }
-
-    private func scheduleTopBarHide() {
-        hideTask?.cancel()
-        hideTask = Task { @MainActor in
-            try? await Task.sleep(for: .milliseconds(350))
-            guard !Task.isCancelled else { return }
-            model.hideAutoHideTopBar()
         }
     }
 
