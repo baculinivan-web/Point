@@ -251,6 +251,16 @@ public enum PointMCPAutoConnectAdapter {
           if (ref) parts.push(ref.textContent);
         }
       }
+      const siblingCandidates = [input.previousElementSibling];
+      const parent = input.parentElement;
+      if (parent && !parent.matches('[role="dialog"], dialog, [aria-modal="true"], form, main, section, body')) {
+        siblingCandidates.push(parent.previousElementSibling);
+      }
+      for (const sibling of siblingCandidates) {
+        if (!sibling || sibling.querySelector?.('input, textarea, select, button, [role="menuitem"]')) continue;
+        const txt = norm(sibling.textContent || '');
+        if (txt && txt.length <= 40) parts.push(txt);
+      }
       return norm(parts.filter(Boolean).join(' '));
     };
 
@@ -405,6 +415,11 @@ public enum PointMCPAutoConnectAdapter {
       }
       const btn = findButtonByKeywords(container, config?.authNoneKeywords, 'button, [role="radio"], [role="option"]');
       if (btn) {
+        const isDropdownTrigger = btn.hasAttribute('aria-haspopup') || btn.hasAttribute('aria-expanded');
+        const txt = norm(btn.innerText || btn.textContent || '');
+        if (isDropdownTrigger && (txt.includes('detected') || (config?.authNoneKeywords || []).some((kw) => txt.includes(norm(kw))))) {
+          return false;
+        }
         activateElement(btn);
         return true;
       }
@@ -681,11 +696,19 @@ public enum PointMCPAutoConnectAdapter {
       const nextDialog = topVisibleDialog();
       if (!nextDialog) return { status: 'connected', verified: hasConnectedConfirmation(connectorName, mcpURL) };
       formContainer = nextDialog;
-      const step2Inputs = findConnectorInputs(formContainer, false);
-      if (step2Inputs.nameInput && !isURLInputField(step2Inputs.nameInput) && !(step2Inputs.nameInput.value || '').trim()) {
-        setReactInputValue(step2Inputs.nameInput, connectorName);
+      const findStep2NameInput = () => {
+        const pair = findConnectorInputs(formContainer, false);
+        if (pair.nameInput && !isURLInputField(pair.nameInput)) return pair.nameInput;
+        const textInputs = Array.from(
+          formContainer.querySelectorAll('input:not([type="hidden"]):not([type="checkbox"]):not([type="radio"]):not([type="submit"]):not([type="file"])')
+        ).filter((el) => isVisible(el) && !el.readOnly && !isSearchInput(el) && !isURLInputField(el));
+        return textInputs.length === 1 ? textInputs[0] : null;
+      };
+      const step2NameInput = await waitUntil(findStep2NameInput, 2500);
+      if (step2NameInput && (step2NameInput.value || '').trim() !== connectorName) {
+        setReactInputValue(step2NameInput, connectorName);
+        await delay(150);
       }
-      await delay(150);
     }
 
     // Auto-accept consent/risk checkboxes when the user explicitly clicked "Connect" in Point Settings.

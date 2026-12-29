@@ -9,6 +9,8 @@ struct SideAppPanelView: View {
     let app: BrowserSideApp
     let isFramed: Bool
 
+    private let mcp = PointMCPService.shared
+
     var body: some View {
         ZStack {
             if let engine = app.engine {
@@ -20,7 +22,26 @@ struct SideAppPanelView: View {
             } else {
                 Color(nsColor: .textBackgroundColor)
             }
+
+            if mcp.shouldShowAutoConnectOverlay {
+                SideAppConnectingOverlayView(
+                    providerName: mcp.autoConnectProviderName,
+                    onReveal: {
+                        withAnimation(.easeOut(duration: 0.36)) {
+                            mcp.revealAutoConnectOverlay()
+                        }
+                    }
+                )
+                .transition(
+                    .asymmetric(
+                        insertion: .opacity,
+                        removal: .opacity.combined(with: .scale(scale: 1.03))
+                    )
+                )
+                .zIndex(10)
+            }
         }
+        .animation(.easeOut(duration: 0.38), value: mcp.shouldShowAutoConnectOverlay)
         .clipped()
         .clipShape(
             RoundedRectangle(

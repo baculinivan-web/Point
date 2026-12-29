@@ -403,7 +403,17 @@ public final class PointMCPService {
     public private(set) var relayBaseURLString: String
     public private(set) var connectionState: PointMCPConnectionState = .disabled
     public private(set) var isAutoConnecting = false
+    public private(set) var autoConnectProviderName: String?
+    public private(set) var isAutoConnectOverlayRevealed = false
     public private(set) var lastAutoConnectMessage: String?
+
+    public var shouldShowAutoConnectOverlay: Bool {
+        isAutoConnecting && !isAutoConnectOverlayRevealed
+    }
+
+    public func revealAutoConnectOverlay() {
+        isAutoConnectOverlayRevealed = true
+    }
 
     @ObservationIgnored private let defaults: UserDefaults
     @ObservationIgnored private let secretStore: any PointMCPSecretStore
@@ -546,6 +556,8 @@ public final class PointMCPService {
         }
 
         autoConnectTask?.cancel()
+        isAutoConnectOverlayRevealed = false
+        autoConnectProviderName = provider.displayName
         isAutoConnecting = true
         lastAutoConnectMessage = BrowserLocalization.string(
             "mcp_autoconnect_loading",
@@ -561,7 +573,11 @@ public final class PointMCPService {
         engine.load(descriptor.connectorSettingsURL)
 
         autoConnectTask = Task { @MainActor [weak self, weak model, weak engine] in
-            defer { self?.isAutoConnecting = false }
+            defer {
+                self?.isAutoConnecting = false
+                self?.autoConnectProviderName = nil
+                self?.isAutoConnectOverlayRevealed = false
+            }
             guard let engine else { return }
 
             _ = await engine.waitForPageReady(
@@ -620,8 +636,17 @@ public final class PointMCPService {
                 if confirmed {
                     let message = BrowserLocalization.string("mcp_autoconnect_done", provider.displayName)
                     self.lastAutoConnectMessage = message
-                    model.showToast(message)
+                    let homeBaseline = engine.navigationFinishCount
                     engine.load(provider.defaultURL)
+                    if !self.isAutoConnectOverlayRevealed {
+                        _ = await engine.waitForPageReady(
+                            afterFinishCount: homeBaseline,
+                            targetURL: provider.defaultURL,
+                            timeoutSeconds: 4
+                        )
+                    }
+                    guard !Task.isCancelled else { return }
+                    model.showToast(message)
                 } else {
                     _ = self.copyCapabilityURL(to: pasteboard)
                     let message = BrowserLocalization.string("mcp_autoconnect_confirm", provider.displayName)
@@ -631,8 +656,17 @@ public final class PointMCPService {
             case .alreadyConnected:
                 let message = BrowserLocalization.string("mcp_autoconnect_already", provider.displayName)
                 self.lastAutoConnectMessage = message
-                model.showToast(message)
+                let homeBaseline = engine.navigationFinishCount
                 engine.load(provider.defaultURL)
+                if !self.isAutoConnectOverlayRevealed {
+                    _ = await engine.waitForPageReady(
+                        afterFinishCount: homeBaseline,
+                        targetURL: provider.defaultURL,
+                        timeoutSeconds: 4
+                    )
+                }
+                guard !Task.isCancelled else { return }
+                model.showToast(message)
             case .awaitingConfirmation:
                 _ = self.copyCapabilityURL(to: pasteboard)
                 let message = BrowserLocalization.string("mcp_autoconnect_confirm", provider.displayName)

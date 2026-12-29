@@ -76,12 +76,22 @@ struct PointMCPAutoConnectTests {
               <button id="cont-btn" data-testid="custom-connector-continue" type="button">Continue</button>
             </div>
             <div id="step2" style="display:none;">
-              <input id="c-name" type="text" placeholder="Connector name" style="width:280px;height:30px;">
+              <div>Server URL</div>
+              <p id="step2-url-text"></p>
+              <div>Name</div>
+              <div><input id="c-name" type="text" value="Baculinivan MCP" style="width:280px;height:30px;"></div>
+              <div>Sign-in method</div>
+              <button id="sign-in-dropdown" type="button" aria-haspopup="listbox">No sign-in Detected</button>
               <button id="finish-btn" type="button">Add</button>
+              <button id="back-btn" type="button">Back</button>
             </div>
           </div>
           <script>
             window.__wizard = null;
+            window.__dropdownOpened = false;
+            document.getElementById('sign-in-dropdown').addEventListener('click', () => {
+              window.__dropdownOpened = true;
+            });
             document.getElementById('add-btn').addEventListener('pointerdown', () => {
               document.getElementById('menu').style.display = 'block';
             });
@@ -92,6 +102,7 @@ struct PointMCPAutoConnectTests {
             document.getElementById('cont-btn').addEventListener('click', () => {
               document.getElementById('cont-btn').textContent = 'Checking the server…';
               setTimeout(() => {
+                document.getElementById('step2-url-text').textContent = document.getElementById('c-url').value;
                 document.getElementById('step1').style.display = 'none';
                 document.getElementById('step2').style.display = 'block';
               }, 80);
@@ -116,8 +127,10 @@ struct PointMCPAutoConnectTests {
 
         let submittedURL = try await session.webView.evaluateJavaScript("window.__wizard?.url") as? String
         let submittedName = try await session.webView.evaluateJavaScript("window.__wizard?.name") as? String
+        let dropdownOpened = try await session.webView.evaluateJavaScript("window.__dropdownOpened") as? Bool
         #expect(submittedURL == mcpURL.absoluteString)
         #expect(submittedName == "Point")
+        #expect(dropdownOpened == false)
     }
 
     @Test("Detects existing Point connector, reports connection errors without false success, and falls back gracefully")
