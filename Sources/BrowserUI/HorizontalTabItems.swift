@@ -533,10 +533,6 @@ struct HorizontalFolderGroupView: View {
     @State private var isPopoverPresented = false
     @State private var isHovering = false
 
-    private var tint: Color {
-        HorizontalFolderTint.color(for: folder.id)
-    }
-
     private var childItems: [SidebarTreeItem] {
         model.sidebarItems(in: folder.id)
     }
@@ -598,17 +594,10 @@ struct HorizontalFolderGroupView: View {
         .background {
             if folder.isExpanded {
                 RoundedRectangle(cornerRadius: 11, style: .continuous)
-                    .fill(tint.opacity(colorScheme == .dark ? 0.14 : 0.085))
-                    .overlay(alignment: .top) {
-                        Capsule()
-                            .fill(tint.opacity(0.65))
-                            .frame(height: 2)
-                            .padding(.horizontal, 10)
-                            .padding(.top, 0.5)
-                    }
+                    .fill(.primary.opacity(colorScheme == .dark ? 0.08 : 0.055))
                     .overlay {
                         RoundedRectangle(cornerRadius: 11, style: .continuous)
-                            .strokeBorder(tint.opacity(0.26), lineWidth: 0.75)
+                            .strokeBorder(.primary.opacity(colorScheme == .dark ? 0.14 : 0.10), lineWidth: 0.75)
                     }
             }
         }
@@ -620,7 +609,7 @@ struct HorizontalFolderGroupView: View {
         return HStack(spacing: 4.5) {
             Image(systemName: folder.symbolName)
                 .font(.system(size: 11, weight: .semibold))
-                .foregroundStyle(tint)
+                .foregroundStyle(Color.accentColor)
 
             if model.renamingFolderID == folder.id {
                 TextField(
@@ -652,16 +641,16 @@ struct HorizontalFolderGroupView: View {
 
             if containsSelectedTab, !folder.isExpanded {
                 Circle()
-                    .fill(tint)
+                    .fill(Color.accentColor)
                     .frame(width: 5, height: 5)
             }
 
             Text("\(model.tabCount(in: folder.id))")
                 .font(.system(size: 10, weight: .semibold).monospacedDigit())
-                .foregroundStyle(tint.opacity(colorScheme == .dark ? 0.92 : 0.85))
+                .foregroundStyle(.secondary)
                 .padding(.horizontal, 4.5)
                 .frame(height: 15)
-                .background(tint.opacity(colorScheme == .dark ? 0.22 : 0.14), in: Capsule())
+                .background(.primary.opacity(0.08), in: Capsule())
 
             Image(systemName: "chevron.right")
                 .font(.system(size: 8, weight: .bold))
@@ -720,20 +709,22 @@ struct HorizontalFolderGroupView: View {
     }
 
     private func chipFill(isDropInside: Bool) -> Color {
-        if isDropInside { return tint.opacity(0.26) }
+        if isDropInside { return Color.accentColor.opacity(0.20) }
         if containsSelectedTab, !folder.isExpanded {
-            return tint.opacity(colorScheme == .dark ? 0.22 : 0.14)
+            return .primary.opacity(colorScheme == .dark ? 0.14 : 0.09)
         }
         if isHovering {
-            return tint.opacity(colorScheme == .dark ? 0.18 : 0.12)
+            return .primary.opacity(colorScheme == .dark ? 0.11 : 0.075)
         }
-        return tint.opacity(colorScheme == .dark ? 0.12 : 0.075)
+        return .primary.opacity(colorScheme == .dark ? 0.07 : 0.05)
     }
 
     private func chipBorder(isDropInside: Bool) -> Color {
-        if isDropInside { return tint.opacity(0.75) }
-        if containsSelectedTab, !folder.isExpanded { return tint.opacity(0.45) }
-        return tint.opacity(isHovering ? 0.30 : 0.18)
+        if isDropInside { return Color.accentColor.opacity(0.65) }
+        if containsSelectedTab, !folder.isExpanded {
+            return .primary.opacity(colorScheme == .dark ? 0.22 : 0.15)
+        }
+        return .primary.opacity(isHovering ? 0.14 : 0.08)
     }
 
     private func finishRenaming() {
@@ -943,10 +934,9 @@ struct HorizontalTabDragOverlayView: View {
                         .shadow(color: .black.opacity(0.24), radius: 16, y: 8)
                         .scaleEffect(1.03)
                     } else if let folder = reorderState.anchorFolder {
-                        let tint = HorizontalFolderTint.color(for: folder.id)
                         HStack(spacing: 5) {
                             Image(systemName: folder.symbolName)
-                                .foregroundStyle(tint)
+                                .foregroundStyle(Color.accentColor)
                             Text(model.displayName(for: folder))
                                 .font(.system(size: 12, weight: .medium))
                                 .lineLimit(1)
@@ -956,7 +946,7 @@ struct HorizontalTabDragOverlayView: View {
                         .browserGlassSurface(cornerRadius: 9)
                         .overlay {
                             RoundedRectangle(cornerRadius: 9, style: .continuous)
-                                .strokeBorder(tint.opacity(0.4), lineWidth: 0.75)
+                                .strokeBorder(.primary.opacity(0.14), lineWidth: 0.75)
                         }
                         .shadow(color: .black.opacity(0.24), radius: 16, y: 8)
                         .scaleEffect(1.03)

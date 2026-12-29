@@ -193,7 +193,6 @@ struct TopSpaceSwitcherControl: View {
 
     @State private var editingSpaceID: TabSpaceID?
     @State private var draftName = ""
-    @State private var isHovering = false
 
     private var currentSpace: TabSpace {
         model.selectedSpace ?? model.sortedSpaces[0]
@@ -235,7 +234,7 @@ struct TopSpaceSwitcherControl: View {
                 }
             }
         } label: {
-            HStack(spacing: 4.5) {
+            HStack(spacing: 5) {
                 Image(systemName: currentSpace.symbolName)
                     .font(.system(size: 11.5, weight: .semibold))
                     .symbolRenderingMode(.hierarchical)
@@ -243,31 +242,18 @@ struct TopSpaceSwitcherControl: View {
                     Text(currentSpace.name)
                         .font(.system(size: 11.5, weight: .medium))
                         .lineLimit(1)
-                        .frame(maxWidth: 88, alignment: .leading)
-                }
-                if model.spaces.count > 1 {
-                    Image(systemName: "chevron.up.chevron.down")
-                        .font(.system(size: 7.5, weight: .semibold))
-                        .foregroundStyle(.tertiary)
+                        .frame(maxWidth: 96, alignment: .leading)
                 }
             }
-            .foregroundStyle(.primary.opacity(isHovering ? 0.96 : 0.80))
+            .foregroundStyle(.primary.opacity(0.84))
             .padding(.horizontal, showsLabel && model.spaces.count > 1 ? 8 : 7)
-            .frame(height: 28)
-            .background(
-                isHovering ? Color.primary.opacity(0.085) : Color.primary.opacity(0.04),
-                in: RoundedRectangle(cornerRadius: 8, style: .continuous)
-            )
-            .overlay {
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .strokeBorder(.primary.opacity(isHovering ? 0.12 : 0.06), lineWidth: 0.75)
-            }
-            .contentShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+            .frame(height: 26)
+            .background(.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+            .contentShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
         }
         .menuStyle(.borderlessButton)
         .menuIndicator(.hidden)
         .fixedSize()
-        .onHover { isHovering = $0 }
         .background {
             GeometryReader { proxy in
                 Color.clear.preference(

@@ -56,11 +56,6 @@ struct TopTabBarView: View {
         Group {
             if model.topBarMode == .pinned {
                 barBase
-                    .background {
-                        if !reduceTransparency {
-                            surface.chromeFrostFill
-                        }
-                    }
                     .browserTintedGlass(tint: glassTint)
                     .background {
                         if isFullScreen, !reduceTransparency {
@@ -75,12 +70,6 @@ struct TopTabBarView: View {
                     .contentShape(Rectangle())
             } else {
                 barBase
-                    .background {
-                        if !reduceTransparency {
-                            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                                .fill(surface.chromeFrostFill)
-                        }
-                    }
                     .browserGlassSurface(cornerRadius: 16)
                     .overlay {
                         RoundedRectangle(cornerRadius: 16, style: .continuous)
@@ -159,7 +148,6 @@ struct TopTabBarView: View {
             VStack(spacing: 0) {
                 standardTabStripRow
                     .frame(height: TopTabBarLayout.standardTabRowHeight)
-                    .background(surface.tabStripRailTint)
                 standardNavigationToolbarRow
                     .frame(height: TopTabBarLayout.standardToolbarRowHeight)
             }

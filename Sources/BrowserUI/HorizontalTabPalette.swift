@@ -12,25 +12,6 @@ struct HorizontalTabSurfaceStyle {
         controlActiveState != .inactive
     }
 
-    /// Subtle frost under-layer so translucent Liquid Glass remains legible
-    /// even when a dark window sits behind Point.
-    var chromeFrostFill: Color {
-        if isPrivate {
-            return colorScheme == .dark
-                ? Color(red: 0.14, green: 0.09, blue: 0.20).opacity(0.42)
-                : Color(red: 0.94, green: 0.91, blue: 0.99).opacity(0.55)
-        }
-        return colorScheme == .dark
-            ? Color.black.opacity(0.18)
-            : Color.white.opacity(0.36)
-    }
-
-    var tabStripRailTint: Color {
-        colorScheme == .dark
-            ? Color.black.opacity(0.12)
-            : Color.black.opacity(0.035)
-    }
-
     var activeTabFill: Color {
         if isPrivate {
             return colorScheme == .dark
@@ -105,29 +86,5 @@ struct HorizontalTabSurfaceStyle {
         colorScheme == .dark
             ? Color.white.opacity(0.14)
             : Color.black.opacity(0.12)
-    }
-}
-
-/// Deterministic, harmonious macOS system tint palette for horizontal folder
-/// groups (inspired by Chrome and Dia tab groups).
-enum HorizontalFolderTint {
-    private static let palette: [Color] = [
-        .blue,
-        .indigo,
-        .purple,
-        .pink,
-        .orange,
-        .teal,
-        .mint,
-        .green
-    ]
-
-    static func color(for folderID: TabFolderID) -> Color {
-        var hash: UInt64 = 14_695_981_039_346_656_037
-        for byte in folderID.rawValue.uuidString.utf8 {
-            hash ^= UInt64(byte)
-            hash &*= 1_099_511_628_211
-        }
-        return palette[Int(hash % UInt64(palette.count))]
     }
 }
