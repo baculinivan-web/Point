@@ -73,7 +73,7 @@ public struct BrowserWindowView: View {
 
     public var body: some View {
         ZStack(alignment: .topLeading) {
-            if model.showsGlassWindowFrame {
+            if model.showsGlassWindowFrame || model.isGlassWindowFrameActive {
                 Color.clear
                     .browserTintedGlass(
                         tint: model.isPrivate

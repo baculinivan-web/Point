@@ -486,7 +486,10 @@ public final class BrowserWindowModel: WebEngineEventSink {
     }
 
     /// Whether the glass window frame and rounded page corners are currently active.
+    /// Opening a Side App always enables the glass frame so the main page and Side App
+    /// have a proper glass divider and rounded card separation.
     public var isGlassWindowFrameActive: Bool {
+        if isSideAppPanelOpen { return true }
         guard showsGlassWindowFrame else { return false }
         if tabBarLayout == .vertical, sidebarMode == .autoHide {
             return showsGlassFrameWithHiddenSidebar

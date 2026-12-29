@@ -245,6 +245,27 @@ struct HorizontalTabsTests {
         #expect(model.isGlassWindowFrameActive)
     }
 
+    @Test
+    func openingSideAppEnablesGlassWindowFrameForDivider() {
+        let (model, cleanup) = makeModel()
+        defer { cleanup() }
+
+        #expect(!model.showsGlassWindowFrame)
+        #expect(!model.isGlassWindowFrameActive)
+
+        model.openSideApp()
+        #expect(model.isSideAppPanelOpen)
+        #expect(model.isGlassWindowFrameActive)
+
+        model.toggleSidebarMode()
+        #expect(model.sidebarMode == .autoHide)
+        #expect(model.isGlassWindowFrameActive)
+
+        model.closeSideApp()
+        #expect(!model.isSideAppPanelOpen)
+        #expect(!model.isGlassWindowFrameActive)
+    }
+
     private func makeModel() -> (BrowserWindowModel, () -> Void) {
         let suiteName = "HorizontalTabsTests.\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suiteName)!
