@@ -18,6 +18,7 @@ struct SidebarView: View {
     @State private var reorderState = SidebarReorderState()
     @State private var spaceSwipeTranslation: CGFloat = 0
     @State private var spaceSwipeCompletionTask: Task<Void, Never>?
+    @State private var tabListScrollMetrics = VerticalScrollMetrics.zero
 
     private func pinnedColumns(for count: Int) -> [GridItem] {
         let columnCount = count.isMultiple(of: 3) ? 3 : 2
@@ -140,6 +141,21 @@ struct SidebarView: View {
                         }
                         .padding(.horizontal, 8)
                         .padding(.vertical, 10)
+                    }
+                    .onScrollGeometryChange(for: VerticalScrollMetrics.self) { geo in
+                        VerticalScrollMetrics(
+                            offsetY: geo.contentOffset.y,
+                            contentHeight: geo.contentSize.height,
+                            containerHeight: geo.containerSize.height
+                        )
+                    } action: { _, metrics in
+                        tabListScrollMetrics = metrics
+                    }
+                    .mask {
+                        SidebarScrollFadeMask(
+                            fadeTop: tabListScrollMetrics.showsTopFade,
+                            fadeBottom: tabListScrollMetrics.showsBottomFade
+                        )
                     }
                     .frame(maxHeight: .infinity)
                 }
@@ -2536,6 +2552,53 @@ private struct SidebarDragOverlayView: View {
             .position(x: frame.midX, y: frame.midY)
             .allowsHitTesting(false)
             .zIndex(100)
+        }
+    }
+}
+
+private struct VerticalScrollMetrics: Equatable {
+    static let zero = VerticalScrollMetrics(offsetY: 0, contentHeight: 0, containerHeight: 0)
+
+    let offsetY: CGFloat
+    let contentHeight: CGFloat
+    let containerHeight: CGFloat
+
+    var isOverflowing: Bool {
+        contentHeight > containerHeight + 2
+    }
+
+    var showsTopFade: Bool {
+        isOverflowing && offsetY > 3
+    }
+
+    var showsBottomFade: Bool {
+        isOverflowing && (contentHeight - containerHeight - offsetY) > 3
+    }
+}
+
+private struct SidebarScrollFadeMask: View {
+    let fadeTop: Bool
+    let fadeBottom: Bool
+
+    var body: some View {
+        VStack(spacing: 0) {
+            if fadeTop {
+                LinearGradient(
+                    colors: [.clear, .black],
+                    startPoint: .top,
+                    endPoint: .bottom
+                )
+                .frame(height: 16)
+            }
+            Rectangle().fill(.black)
+            if fadeBottom {
+                LinearGradient(
+                    colors: [.black, .clear],
+                    startPoint: .top,
+                    endPoint: .bottom
+                )
+                .frame(height: 20)
+            }
         }
     }
 }
