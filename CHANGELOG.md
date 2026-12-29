@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.5.0 — Horizontal Tabs, Glass Window Frame, and Native Liquid Glass Polish
+
+- Added optional horizontal tabs alongside the vertical sidebar in Settings → Appearance (Regular two-row and Minimal single-row modes), with full support for pinned tabs, recursive inline nested folders, Split View capsules, Spaces switcher, horizontal drag-and-drop (reorder, split, detach to new window), middle-click close, mouse-wheel horizontal scrolling, keyboard shortcuts (`⌥⌘S`, `⌥⌘←`/`⌥⌘→`, `⌘1`–`⌘9`), and a keyboard-driven All Tabs search popover.
+- Added inline `⌘L` / click-to-edit address bar editing in Regular horizontal mode with automatic full-URL selection, search-engine selector, keyboard navigation, and a Liquid Glass suggestions dropdown anchored directly below the address bar.
+- Added non-hit-testing Liquid Glass hover preview cards for horizontal tabs showing full page title, HTTPS domain, and live status badges (pinned, audio, camera/mic, sleeping, reload needed).
+- Added an optional **Glass Window Frame** mode (Settings → Appearance and View menu) that surrounds the browser page with a Liquid Glass border and rounds all four page corners—including Split View panes separated by a glass gutter and resize pill—plus a *Show Frame When Sidebar Is Hidden* toggle (off by default, leaving page corners sharp when inactive).
+- Unified vertical sidebar and horizontal tab controls on native macOS 26 Liquid Glass (`.glassEffect`), including active tabs, all sidebar pinned tab cards, address bars, and dismissible Liquid Glass mini players (hover `×` and context menu), along with dynamic soft scroll fade edges in both tab strips and a new adaptive **Neutral** full-screen panel backdrop (default).
+- Made floating-to-pinned sidebar transitions seamless and flicker-free without rebuilding the sidebar or `WKWebViewHost`, synchronized with animated traffic light movement.
+- Fixed the macOS traffic lights positioning regression across all layouts, floating/pinned modes, window resizes, focus changes, and fullscreen exits via deterministic `WindowTrafficLightLayout` geometry and AppKit layout observers.
+- Updated the bundle version to `0.5.0` (`50`).
+
 ## 0.4.0 — Performance, Memory Saver, and Lean Core
 
 - Added automatic tab memory saver modes in Settings → Performance (Balanced: 4 hot background tabs + 10 min sleep with pinned tabs protected; Memory Saver: 2 hot background tabs + 5 min sleep; Off) plus a per-domain keep-awake exclusion list.

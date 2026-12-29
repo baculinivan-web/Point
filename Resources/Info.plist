@@ -48,9 +48,9 @@
         </dict>
     </array>
     <key>CFBundleShortVersionString</key>
-    <string>0.4.0</string>
+    <string>0.5.0</string>
 	<key>CFBundleVersion</key>
-	<string>49</string>
+	<string>50</string>
 	<!--
 	 Release source configuration. Keep the asset name stable for every beta
 	 release; replace the notes URL with the GitHub Pages format when Pages is
