@@ -114,6 +114,7 @@ public final class WebEngineSession: NSObject {
     public private(set) var isElementFullscreen = false
     public private(set) var hasPendingUIFlow = false
     public private(set) var committedNavigationWasBackForward = false
+    public private(set) var navigationFinishCount: UInt64 = 0
 
     public var hasCameraCapture: Bool {
         webView.cameraCaptureState != .none
@@ -614,6 +615,55 @@ public final class WebEngineSession: NSObject {
         )
     }
 
+    /// Waits until a newly initiated navigation (or same-document hash change) actually
+    /// finishes loading, settles past quick redirects, and reports `document.readyState === "complete"`.
+    public func waitForPageReady(
+        afterFinishCount baselineFinishCount: UInt64,
+        targetURL: URL,
+        timeoutSeconds: Double = 20
+    ) async -> Bool {
+        let deadline = Date().addingTimeInterval(max(1, timeoutSeconds))
+        let isSameDocumentHashJump: Bool = {
+            guard let current = webView.url,
+                  let targetFragment = targetURL.fragment, !targetFragment.isEmpty
+            else { return false }
+            return current.scheme?.lowercased() == targetURL.scheme?.lowercased()
+                && current.host?.lowercased() == targetURL.host?.lowercased()
+                && current.path == targetURL.path
+        }()
+
+        var sawNavigationStart = isSameDocumentHashJump
+
+        while Date() < deadline {
+            if Task.isCancelled { return false }
+
+            if webView.isLoading {
+                sawNavigationStart = true
+            }
+
+            let finishedNewLoad = navigationFinishCount > baselineFinishCount
+            let hashArrived = isSameDocumentHashJump
+                && webView.url?.fragment == targetURL.fragment
+                && !webView.isLoading
+
+            if (finishedNewLoad || (sawNavigationStart && hashArrived)) && !webView.isLoading {
+                let readyState = (try? await webView.evaluateJavaScript("document.readyState")) as? String
+                if readyState == "complete" || readyState == "interactive" {
+                    let settledCount = navigationFinishCount
+                    try? await Task.sleep(for: .milliseconds(550))
+                    if Task.isCancelled { return false }
+                    // If a client/server redirect kicked off during the settle window, keep waiting.
+                    if !webView.isLoading && navigationFinishCount == settledCount {
+                        return true
+                    }
+                }
+            }
+
+            try? await Task.sleep(for: .milliseconds(150))
+        }
+        return !webView.isLoading && webView.url != nil
+    }
+
     /// Runs the provider's one-click Remote MCP auto-connect adapter inside the current web page.
     public func runMCPAutoConnect(
         provider: SideAppAIProvider,
@@ -1043,6 +1093,7 @@ extension WebEngineSession: WKNavigationDelegate {
     }
 
     public func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        navigationFinishCount &+= 1
         eventSink?.webEngineDidFinish(self)
         eventSink?.webEngineDidChange(self)
         discoverFavicon()

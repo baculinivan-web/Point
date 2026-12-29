@@ -291,10 +291,14 @@ public enum PointMCPAutoConnectAdapter {
     };
 
     const connectorName = config?.connectorName || 'Point';
-    const maxWait = typeof timeoutMs === 'number' ? timeoutMs : 5000;
+    const maxWait = typeof timeoutMs === 'number' ? timeoutMs : 10000;
 
-    // Wait for SPA settings root to have meaningful interactive controls.
-    await waitUntil(() => document.querySelectorAll('button, [role="button"], input').length > 0, maxWait);
+    // Wait for document ready and SPA interactive elements.
+    await waitUntil(
+      () => (document.readyState === 'complete' || document.readyState === 'interactive')
+        && document.querySelectorAll('button, [role="button"], input, a').length > 0,
+      maxWait
+    );
 
     if (hasExistingConnector(connectorName, mcpURL)) {
       return { status: 'already_connected' };
@@ -315,11 +319,11 @@ public enum PointMCPAutoConnectAdapter {
         }
         const stepButton = await waitUntil(
           () => findButtonByKeywords(document, stepKeywords),
-          Math.min(maxWait, 1500)
+          Math.min(maxWait, 4000)
         );
         if (!stepButton) continue;
         stepButton.click();
-        await delay(300);
+        await delay(450);
         if (hasExistingConnector(connectorName, mcpURL)) {
           return { status: 'already_connected' };
         }
@@ -331,7 +335,7 @@ public enum PointMCPAutoConnectAdapter {
     if (!inputs.urlInput) {
       const addButton = await waitUntil(
         () => findButtonByKeywords(document, config?.addButtonKeywords),
-        Math.min(maxWait, 3500)
+        Math.min(maxWait, 8000)
       );
       if (!addButton) {
         return { status: 'fallback', reason: 'add_button_not_found' };
@@ -341,7 +345,7 @@ public enum PointMCPAutoConnectAdapter {
         const container = activeDialog() || document;
         const pair = findConnectorInputs(container, config?.nameInputKeywords, config?.urlInputKeywords);
         return pair.urlInput ? { container, pair } : null;
-      }, Math.min(maxWait, 3500));
+      }, Math.min(maxWait, 6000));
       if (!found) {
         return { status: 'fallback', reason: 'connector_form_not_found' };
       }

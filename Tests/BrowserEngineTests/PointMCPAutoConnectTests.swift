@@ -165,6 +165,29 @@ struct PointMCPAutoConnectTests {
         #expect(startedSchemes.contains("blob"))
     }
 
+    @Test("waitForPageReady waits for a new navigation finish rather than returning on the previous page")
+    func waitForPageReadyTracksNewNavigationFinish() async throws {
+        let session = WebEngineSession(tabID: TabID(), websiteDataStore: .nonPersistent(), isSideApp: true)
+        defer { session.invalidate() }
+
+        let firstURL = URL(string: "https://claude.ai/new")!
+        session.webView.loadHTMLString("<!doctype html><html><body><p>Old page</p></body></html>", baseURL: firstURL)
+        let firstReady = await session.waitForPageReady(afterFinishCount: 0, targetURL: firstURL, timeoutSeconds: 5)
+        #expect(firstReady)
+        let baseline = session.navigationFinishCount
+        #expect(baseline >= 1)
+
+        // Start a second navigation after a short delay and confirm waitForPageReady waits for the new finish.
+        let secondURL = URL(string: "https://claude.ai/settings/connectors")!
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(250))
+            session.webView.loadHTMLString("<!doctype html><html><body><button>Add custom connector</button></body></html>", baseURL: secondURL)
+        }
+        let secondReady = await session.waitForPageReady(afterFinishCount: baseline, targetURL: secondURL, timeoutSeconds: 5)
+        #expect(secondReady)
+        #expect(session.navigationFinishCount > baseline)
+    }
+
     private func loadHTML(_ html: String, baseURL: URL, in webView: WKWebView) async throws {
         let watcher = MCPTestNavigationWatcher()
         let previousDelegate = webView.navigationDelegate

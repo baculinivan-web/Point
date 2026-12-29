@@ -538,31 +538,57 @@ public final class PointMCPService {
 
         autoConnectTask?.cancel()
         isAutoConnecting = true
-        lastAutoConnectMessage = nil
+        lastAutoConnectMessage = BrowserLocalization.string(
+            "mcp_autoconnect_loading",
+            provider.displayName
+        )
 
+        // Prevent `openSideApp()` from firing a competing load of the root URL before we load settings.
+        model.sideApp.hasLoadedInitialURL = true
         model.openSideApp()
         let engine = model.ensureSideAppEngine(for: model.sideApp)
-        model.sideApp.hasLoadedInitialURL = true
+        let baselineFinishCount = engine.navigationFinishCount
         engine.load(descriptor.connectorSettingsURL)
 
         autoConnectTask = Task { @MainActor [weak self, weak model, weak engine] in
             defer { self?.isAutoConnecting = false }
-            // Wait for navigation to finish (up to 6s) before running DOM auto-connect.
-            for _ in 0..<30 {
-                try? await Task.sleep(for: .milliseconds(200))
-                guard !Task.isCancelled, let engine else { return }
-                if !engine.isLoading, engine.url != nil {
-                    break
-                }
-            }
-            try? await Task.sleep(for: .milliseconds(450))
-            guard !Task.isCancelled, let self, let model, let engine else { return }
+            guard let engine else { return }
 
-            let status = await engine.runMCPAutoConnect(
+            _ = await engine.waitForPageReady(
+                afterFinishCount: baselineFinishCount,
+                targetURL: descriptor.connectorSettingsURL,
+                timeoutSeconds: 20
+            )
+            guard !Task.isCancelled, let self, let model else { return }
+
+            self.lastAutoConnectMessage = BrowserLocalization.string(
+                "mcp_autoconnect_configuring",
+                provider.displayName
+            )
+
+            var status = await engine.runMCPAutoConnect(
                 provider: provider,
                 mcpURL: mcpURL,
-                timeoutMilliseconds: 5_000
+                timeoutMilliseconds: 10_000
             )
+
+            // If a late redirect cancelled JS evaluation mid-flight, wait for the redirected page and retry once.
+            if case .fallbackNeeded(let reason) = status, reason == "evaluation_failed" {
+                let retryBaseline = engine.navigationFinishCount
+                _ = await engine.waitForPageReady(
+                    afterFinishCount: retryBaseline,
+                    targetURL: engine.url ?? descriptor.connectorSettingsURL,
+                    timeoutSeconds: 12
+                )
+                guard !Task.isCancelled else { return }
+                status = await engine.runMCPAutoConnect(
+                    provider: provider,
+                    mcpURL: mcpURL,
+                    timeoutMilliseconds: 10_000
+                )
+            }
+
+            guard !Task.isCancelled else { return }
             switch status {
             case .connected:
                 let message = BrowserLocalization.string("mcp_autoconnect_done", provider.displayName)
