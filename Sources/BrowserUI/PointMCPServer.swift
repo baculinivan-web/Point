@@ -392,6 +392,13 @@ public final class PointMCPServer {
     }
 }
 
+public enum PointMCPAutoConnectOverlayState: Equatable, Sendable {
+    case hidden
+    case connecting(providerName: String)
+    case succeeded(providerName: String, alreadyConnected: Bool)
+    case needsAttention(providerName: String, title: String, guidance: String)
+}
+
 /// Shared coordinator managing Point's MCP relay connection, Keychain capability secret,
 /// active standard window lookup, and one-click AI connector auto-setup.
 @MainActor
@@ -403,16 +410,24 @@ public final class PointMCPService {
     public private(set) var relayBaseURLString: String
     public private(set) var connectionState: PointMCPConnectionState = .disabled
     public private(set) var isAutoConnecting = false
-    public private(set) var autoConnectProviderName: String?
+    public private(set) var autoConnectOverlayState: PointMCPAutoConnectOverlayState = .hidden
     public private(set) var isAutoConnectOverlayRevealed = false
     public private(set) var lastAutoConnectMessage: String?
 
     public var shouldShowAutoConnectOverlay: Bool {
-        isAutoConnecting && !isAutoConnectOverlayRevealed
+        autoConnectOverlayState != .hidden && !isAutoConnectOverlayRevealed
     }
 
     public func revealAutoConnectOverlay() {
         isAutoConnectOverlayRevealed = true
+        if case .needsAttention = autoConnectOverlayState {
+            autoConnectOverlayState = .hidden
+        }
+    }
+
+    public func retryLastAutoConnect() {
+        guard let model = activeStandardWindow() else { return }
+        connectToSelectedAI(in: model)
     }
 
     @ObservationIgnored private let defaults: UserDefaults
@@ -557,7 +572,7 @@ public final class PointMCPService {
 
         autoConnectTask?.cancel()
         isAutoConnectOverlayRevealed = false
-        autoConnectProviderName = provider.displayName
+        autoConnectOverlayState = .connecting(providerName: provider.displayName)
         isAutoConnecting = true
         lastAutoConnectMessage = BrowserLocalization.string(
             "mcp_autoconnect_loading",
@@ -575,10 +590,11 @@ public final class PointMCPService {
         autoConnectTask = Task { @MainActor [weak self, weak model, weak engine] in
             defer {
                 self?.isAutoConnecting = false
-                self?.autoConnectProviderName = nil
-                self?.isAutoConnectOverlayRevealed = false
             }
-            guard let engine else { return }
+            guard let engine else {
+                self?.autoConnectOverlayState = .hidden
+                return
+            }
 
             _ = await engine.waitForPageReady(
                 afterFinishCount: baselineFinishCount,
@@ -636,49 +652,116 @@ public final class PointMCPService {
                 if confirmed {
                     let message = BrowserLocalization.string("mcp_autoconnect_done", provider.displayName)
                     self.lastAutoConnectMessage = message
-                    let homeBaseline = engine.navigationFinishCount
-                    engine.load(provider.defaultURL)
-                    if !self.isAutoConnectOverlayRevealed {
-                        _ = await engine.waitForPageReady(
-                            afterFinishCount: homeBaseline,
-                            targetURL: provider.defaultURL,
-                            timeoutSeconds: 4
-                        )
-                    }
-                    guard !Task.isCancelled else { return }
-                    model.showToast(message)
+                    await self.finishWithSuccessOverlay(
+                        provider: provider,
+                        alreadyConnected: false,
+                        toastMessage: message,
+                        in: model,
+                        engine: engine
+                    )
                 } else {
                     _ = self.copyCapabilityURL(to: pasteboard)
                     let message = BrowserLocalization.string("mcp_autoconnect_confirm", provider.displayName)
                     self.lastAutoConnectMessage = message
-                    model.showToast(message)
+                    self.showNeedsAttentionOverlay(
+                        provider: provider,
+                        descriptor: descriptor,
+                        titleKey: "mcp_overlay_confirm_title",
+                        in: model,
+                        toastMessage: message
+                    )
                 }
             case .alreadyConnected:
                 let message = BrowserLocalization.string("mcp_autoconnect_already", provider.displayName)
                 self.lastAutoConnectMessage = message
-                let homeBaseline = engine.navigationFinishCount
-                engine.load(provider.defaultURL)
-                if !self.isAutoConnectOverlayRevealed {
-                    _ = await engine.waitForPageReady(
-                        afterFinishCount: homeBaseline,
-                        targetURL: provider.defaultURL,
-                        timeoutSeconds: 4
-                    )
-                }
-                guard !Task.isCancelled else { return }
-                model.showToast(message)
+                await self.finishWithSuccessOverlay(
+                    provider: provider,
+                    alreadyConnected: true,
+                    toastMessage: message,
+                    in: model,
+                    engine: engine
+                )
             case .awaitingConfirmation:
                 _ = self.copyCapabilityURL(to: pasteboard)
                 let message = BrowserLocalization.string("mcp_autoconnect_confirm", provider.displayName)
                 self.lastAutoConnectMessage = message
-                model.showToast(message)
-            case .fallbackNeeded:
+                self.showNeedsAttentionOverlay(
+                    provider: provider,
+                    descriptor: descriptor,
+                    titleKey: "mcp_overlay_confirm_title",
+                    in: model,
+                    toastMessage: message
+                )
+            case .fallbackNeeded(let reason):
                 _ = self.copyCapabilityURL(to: pasteboard)
                 let message = BrowserLocalization.string("mcp_autoconnect_fallback", provider.displayName)
                 self.lastAutoConnectMessage = message
-                model.showToast(message)
+                let titleKey = reason == "connection_error"
+                    ? "mcp_overlay_error_title"
+                    : "mcp_overlay_manual_title"
+                self.showNeedsAttentionOverlay(
+                    provider: provider,
+                    descriptor: descriptor,
+                    titleKey: titleKey,
+                    in: model,
+                    toastMessage: message
+                )
             }
         }
+    }
+
+    private func finishWithSuccessOverlay(
+        provider: SideAppAIProvider,
+        alreadyConnected: Bool,
+        toastMessage: String,
+        in model: BrowserWindowModel,
+        engine: WebEngineSession
+    ) async {
+        let startedAt = ContinuousClock.now
+        if !isAutoConnectOverlayRevealed {
+            autoConnectOverlayState = .succeeded(
+                providerName: provider.displayName,
+                alreadyConnected: alreadyConnected
+            )
+        }
+        let homeBaseline = engine.navigationFinishCount
+        engine.load(provider.defaultURL)
+        if !isAutoConnectOverlayRevealed {
+            _ = await engine.waitForPageReady(
+                afterFinishCount: homeBaseline,
+                targetURL: provider.defaultURL,
+                timeoutSeconds: 3.5
+            )
+            // Keep the success burst visible long enough for the checkmark & sparkle animation to settle.
+            let elapsed = startedAt.duration(to: .now)
+            if elapsed < .milliseconds(1150) {
+                try? await Task.sleep(for: .milliseconds(1150) - elapsed)
+            }
+        }
+        guard !Task.isCancelled else { return }
+        autoConnectOverlayState = .hidden
+        model.showToast(toastMessage)
+    }
+
+    private func showNeedsAttentionOverlay(
+        provider: SideAppAIProvider,
+        descriptor: PointMCPProviderDescriptor,
+        titleKey: String,
+        in model: BrowserWindowModel,
+        toastMessage: String
+    ) {
+        if isAutoConnectOverlayRevealed {
+            autoConnectOverlayState = .hidden
+        } else {
+            let title = BrowserLocalization.string(titleKey, provider.displayName)
+            let guidance = BrowserLocalization.string(descriptor.setupHintKey)
+            autoConnectOverlayState = .needsAttention(
+                providerName: provider.displayName,
+                title: title,
+                guidance: guidance
+            )
+        }
+        model.showToast(toastMessage)
     }
 
     func activeStandardWindow() -> BrowserWindowModel? {

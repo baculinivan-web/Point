@@ -25,11 +25,17 @@ struct SideAppPanelView: View {
 
             if mcp.shouldShowAutoConnectOverlay {
                 SideAppConnectingOverlayView(
-                    providerName: mcp.autoConnectProviderName,
+                    state: mcp.autoConnectOverlayState,
                     onReveal: {
                         withAnimation(.easeOut(duration: 0.36)) {
                             mcp.revealAutoConnectOverlay()
                         }
+                    },
+                    onCopyURL: {
+                        mcp.copyCapabilityURL()
+                    },
+                    onRetry: {
+                        mcp.retryLastAutoConnect()
                     }
                 )
                 .transition(
@@ -42,6 +48,7 @@ struct SideAppPanelView: View {
             }
         }
         .animation(.easeOut(duration: 0.38), value: mcp.shouldShowAutoConnectOverlay)
+        .animation(.easeInOut(duration: 0.32), value: mcp.autoConnectOverlayState)
         .clipped()
         .clipShape(
             RoundedRectangle(

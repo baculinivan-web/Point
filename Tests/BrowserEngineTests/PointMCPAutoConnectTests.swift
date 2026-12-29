@@ -72,8 +72,8 @@ struct PointMCPAutoConnectTests {
           <div id="modal" role="dialog" style="display:none;width:420px;height:300px;">
             <div id="step1">
               <label for="c-url">Server URL</label>
-              <input id="c-url" data-testid="custom-connector-url" type="url" value="Point " placeholder="https://mcp.example.com/mcp" style="width:280px;height:30px;">
-              <button id="cont-btn" data-testid="custom-connector-continue" type="button">Continue</button>
+              <input id="c-url" data-testid="custom-connector-url" type="url" value="" placeholder="https://mcp.example.com/mcp" style="width:280px;height:30px;">
+              <button id="cont-btn" data-testid="custom-connector-continue" type="button" disabled>Continue</button>
             </div>
             <div id="step2" style="display:none;">
               <div>Server URL</div>
@@ -92,6 +92,9 @@ struct PointMCPAutoConnectTests {
             document.getElementById('sign-in-dropdown').addEventListener('click', () => {
               window.__dropdownOpened = true;
             });
+            document.getElementById('c-url').addEventListener('input', (e) => {
+              document.getElementById('cont-btn').disabled = !e.target.value.startsWith('https://');
+            });
             document.getElementById('add-btn').addEventListener('pointerdown', () => {
               document.getElementById('menu').style.display = 'block';
             });
@@ -100,12 +103,14 @@ struct PointMCPAutoConnectTests {
               document.getElementById('modal').style.display = 'block';
             });
             document.getElementById('cont-btn').addEventListener('click', () => {
-              document.getElementById('cont-btn').textContent = 'Checking the server…';
+              const btn = document.getElementById('cont-btn');
+              btn.disabled = true;
+              btn.textContent = 'Checking the server…';
               setTimeout(() => {
                 document.getElementById('step2-url-text').textContent = document.getElementById('c-url').value;
                 document.getElementById('step1').style.display = 'none';
                 document.getElementById('step2').style.display = 'block';
-              }, 80);
+              }, 350);
             });
             document.getElementById('finish-btn').addEventListener('click', () => {
               const url = document.getElementById('c-url').value;

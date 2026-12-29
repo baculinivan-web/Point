@@ -208,15 +208,32 @@ public enum PointMCPAutoConnectAdapter {
     const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
     const norm = (value) => String(value || '').replace(/\\s+/g, ' ').trim().toLowerCase();
 
-    const isVisible = (el) => {
+    const isRendered = (el) => {
       if (!el || !el.isConnected) return false;
-      if (el.disabled || el.getAttribute('aria-disabled') === 'true') return false;
       const style = window.getComputedStyle(el);
       if (!style || style.display === 'none' || style.visibility === 'hidden' || style.opacity === '0') {
         return false;
       }
       const rect = el.getBoundingClientRect();
       return rect.width > 12 && rect.height > 12;
+    };
+
+    const isVisible = (el) => {
+      if (!isRendered(el)) return false;
+      if (el.disabled || el.getAttribute('aria-disabled') === 'true') return false;
+      return true;
+    };
+
+    const queryFirstRendered = (root, selectors) => {
+      for (const selector of selectors || []) {
+        if (!selector) continue;
+        try {
+          for (const el of root.querySelectorAll(selector)) {
+            if (isRendered(el)) return el;
+          }
+        } catch (_) {}
+      }
+      return null;
     };
 
     const activateElement = (el) => {
@@ -654,8 +671,8 @@ public enum PointMCPAutoConnectAdapter {
       inputs = found.pair;
     }
 
-    const continueBtn = queryFirstVisible(formContainer, config?.continueButtonSelectors);
-    const isURLOnlyStep = Boolean(continueBtn) && !inputs.nameInput;
+    const renderedContinueBtn = queryFirstRendered(formContainer, config?.continueButtonSelectors);
+    const isURLOnlyStep = Boolean(renderedContinueBtn) && !inputs.nameInput;
 
     if (!isURLOnlyStep && inputs.nameInput && !isURLInputField(inputs.nameInput)) {
       setReactInputValue(inputs.nameInput, connectorName);
@@ -673,20 +690,33 @@ public enum PointMCPAutoConnectAdapter {
     await delay(150);
 
     // Claude 2-step wizard: Step 1 only has URL + Continue ("Checking the server…") -> wait for Step 2.
-    if (continueBtn) {
-      activateElement(continueBtn);
+    if (renderedContinueBtn) {
+      const enabledContinueBtn = await waitUntil(
+        () => queryFirstVisible(formContainer, config?.continueButtonSelectors),
+        3000
+      );
+      if (!enabledContinueBtn) {
+        return { status: 'awaiting_confirmation' };
+      }
+      // Final guard right before Continue: ensure URL input was never polluted.
+      if ((inputs.urlInput.value || '').trim() !== mcpURL) {
+        setReactInputValue(inputs.urlInput, mcpURL);
+        await delay(120);
+      }
+      activateElement(enabledContinueBtn);
       await delay(400);
       const step1Result = await waitUntil(() => {
         const dialog = topVisibleDialog();
         if (!dialog) return 'closed';
         if (hasVisibleError(dialog)) return 'error';
-        const stillStep1URL = queryFirstVisible(dialog, config?.urlInputSelectors);
-        const stillStep1Continue = queryFirstVisible(dialog, config?.continueButtonSelectors);
-        if (!stillStep1URL || !stillStep1Continue) return 'advanced';
+        // Use isRendered (ignoring temporary disabled state during "Checking the server…").
+        const stillStep1URL = queryFirstRendered(dialog, config?.urlInputSelectors);
+        const stillStep1Continue = queryFirstRendered(dialog, config?.continueButtonSelectors);
+        if (!stillStep1URL && !stillStep1Continue) return 'advanced';
         const step2Check = findConnectorInputs(dialog, false);
         if (step2Check.nameInput && !isURLInputField(step2Check.nameInput)) return 'advanced';
         return null;
-      }, 12000);
+      }, 15000);
       if (step1Result === 'error') {
         return { status: 'fallback', reason: 'connection_error' };
       }
@@ -699,12 +729,13 @@ public enum PointMCPAutoConnectAdapter {
       const findStep2NameInput = () => {
         const pair = findConnectorInputs(formContainer, false);
         if (pair.nameInput && !isURLInputField(pair.nameInput)) return pair.nameInput;
+        if (queryFirstRendered(formContainer, config?.urlInputSelectors)) return null;
         const textInputs = Array.from(
           formContainer.querySelectorAll('input:not([type="hidden"]):not([type="checkbox"]):not([type="radio"]):not([type="submit"]):not([type="file"])')
         ).filter((el) => isVisible(el) && !el.readOnly && !isSearchInput(el) && !isURLInputField(el));
         return textInputs.length === 1 ? textInputs[0] : null;
       };
-      const step2NameInput = await waitUntil(findStep2NameInput, 2500);
+      const step2NameInput = await waitUntil(findStep2NameInput, 3000);
       if (step2NameInput && (step2NameInput.value || '').trim() !== connectorName) {
         setReactInputValue(step2NameInput, connectorName);
         await delay(150);
