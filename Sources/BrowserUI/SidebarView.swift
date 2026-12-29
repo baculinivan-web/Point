@@ -1286,16 +1286,14 @@ private struct PinnedTabCard: View {
                 )
             } label: {
                 ZStack {
-                    if isSelected {
-                        Color.clear
-                            .browserInteractiveGlass(
-                                cornerRadius: 12,
-                                tint: surface.activeGlassTint
-                            )
-                    } else {
-                        RoundedRectangle(cornerRadius: 12, style: .continuous)
-                            .fill(cardFill)
-                    }
+                    Color.clear
+                        .browserInteractiveGlass(
+                            cornerRadius: 12,
+                            tint: isSelected
+                                ? surface.activeGlassTint
+                                : (isMultiSelected ? surface.multiSelectedTabFill : nil),
+                            isClear: !isSelected
+                        )
 
                     TabFavicon(tab: tab, size: 24)
                         .offset(y: isHovering && tab.domain != nil ? -7 : 0)
@@ -1377,11 +1375,6 @@ private struct PinnedTabCard: View {
         ]
         .compactMap { $0 }
         .joined(separator: ", ")
-    }
-
-    private var cardFill: Color {
-        if isMultiSelected { return surface.multiSelectedTabFill }
-        return isHovering ? surface.hoveredTabFill : Color.primary.opacity(0.055)
     }
 
     @ViewBuilder
