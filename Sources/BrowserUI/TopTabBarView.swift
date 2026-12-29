@@ -556,22 +556,34 @@ private struct HorizontalTabStrip: View {
     }
 
     private func visibleTabSlots(in items: [SidebarTreeItem]) -> Int {
+        var visited: Set<TabFolderID> = []
+        return max(1, countSlots(in: items, visited: &visited))
+    }
+
+    private func countSlots(
+        in items: [SidebarTreeItem],
+        visited: inout Set<TabFolderID>
+    ) -> Int {
         var slots = 0
         for item in items {
             switch item {
             case .tab:
                 slots += 1
             case let .folder(folder):
+                guard visited.insert(folder.id).inserted else { continue }
                 if folder.isSplit {
                     slots += 2
                 } else if folder.isExpanded {
-                    slots += 1 + model.sidebarItems(in: folder.id).count
+                    slots += 1 + countSlots(
+                        in: model.sidebarItems(in: folder.id),
+                        visited: &visited
+                    )
                 } else {
                     slots += 1
                 }
             }
         }
-        return max(1, slots)
+        return slots
     }
 
     private func computedTabWidth(availableWidth: CGFloat, itemCount: Int) -> CGFloat {

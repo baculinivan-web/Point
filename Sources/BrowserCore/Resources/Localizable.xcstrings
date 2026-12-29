@@ -3559,6 +3559,12 @@
         }
       }
     },
+    "fullscreen_panel_backdrop_neutral": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Neutral" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Нейтральный" } }
+      }
+    },
     "fullscreen_panel_backdrop_aurora": {
       "localizations": {
         "en": { "stringUnit": { "state": "translated", "value": "Aurora" } },

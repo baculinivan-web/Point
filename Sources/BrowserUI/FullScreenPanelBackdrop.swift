@@ -7,6 +7,7 @@ enum FullScreenPanelBackdrop: String, CaseIterable, Identifiable {
     static let customStartColorKey = "FullScreenPanelCustomGradientStart"
     static let customEndColorKey = "FullScreenPanelCustomGradientEnd"
 
+    case neutral
     case aurora
     case sunset
     case ocean
@@ -19,8 +20,32 @@ enum FullScreenPanelBackdrop: String, CaseIterable, Identifiable {
     }
 
     @ViewBuilder
-    func gradient(startColor: Color, endColor: Color) -> some View {
+    func gradient(
+        startColor: Color,
+        endColor: Color,
+        colorScheme: ColorScheme = .dark
+    ) -> some View {
         switch self {
+        case .neutral:
+            if colorScheme == .dark {
+                LinearGradient(
+                    colors: [
+                        Color(red: 0.11, green: 0.115, blue: 0.125),
+                        Color(red: 0.145, green: 0.15, blue: 0.165)
+                    ],
+                    startPoint: .top,
+                    endPoint: .bottom
+                )
+            } else {
+                LinearGradient(
+                    colors: [
+                        Color(red: 0.90, green: 0.91, blue: 0.93),
+                        Color(red: 0.94, green: 0.95, blue: 0.96)
+                    ],
+                    startPoint: .top,
+                    endPoint: .bottom
+                )
+            }
         case .aurora:
             LinearGradient(
                 colors: [
@@ -64,8 +89,9 @@ enum FullScreenPanelBackdrop: String, CaseIterable, Identifiable {
 /// Supplies color for full-screen glass, where there is no desktop behind the
 /// window for the system material to sample.
 struct FullScreenPanelBackdropView: View {
+    @Environment(\.colorScheme) private var colorScheme
     @AppStorage(FullScreenPanelBackdrop.defaultsKey)
-    private var backdropRawValue = FullScreenPanelBackdrop.aurora.rawValue
+    private var backdropRawValue = FullScreenPanelBackdrop.neutral.rawValue
     @AppStorage(FullScreenPanelBackdrop.customStartColorKey)
     private var customStartHex = "#5C3DCC"
     @AppStorage(FullScreenPanelBackdrop.customEndColorKey)
@@ -74,20 +100,21 @@ struct FullScreenPanelBackdropView: View {
     var body: some View {
         backdrop.gradient(
             startColor: Color(panelGradientHex: customStartHex),
-            endColor: Color(panelGradientHex: customEndHex)
+            endColor: Color(panelGradientHex: customEndHex),
+            colorScheme: colorScheme
         )
         .allowsHitTesting(false)
         .accessibilityHidden(true)
     }
 
     private var backdrop: FullScreenPanelBackdrop {
-        FullScreenPanelBackdrop(rawValue: backdropRawValue) ?? .aurora
+        FullScreenPanelBackdrop(rawValue: backdropRawValue) ?? .neutral
     }
 }
 
 struct FullScreenPanelBackdropPicker: View {
     @AppStorage(FullScreenPanelBackdrop.defaultsKey)
-    private var backdropRawValue = FullScreenPanelBackdrop.aurora.rawValue
+    private var backdropRawValue = FullScreenPanelBackdrop.neutral.rawValue
     @AppStorage(FullScreenPanelBackdrop.customStartColorKey)
     private var customStartHex = "#5C3DCC"
     @AppStorage(FullScreenPanelBackdrop.customEndColorKey)
@@ -118,7 +145,7 @@ struct FullScreenPanelBackdropPicker: View {
     }
 
     private var backdrop: FullScreenPanelBackdrop {
-        FullScreenPanelBackdrop(rawValue: backdropRawValue) ?? .aurora
+        FullScreenPanelBackdrop(rawValue: backdropRawValue) ?? .neutral
     }
 
     private var backdropBinding: Binding<FullScreenPanelBackdrop> {

@@ -1262,8 +1262,20 @@ private struct PinnedTabCard: View {
     let tab: BrowserTab
     let reorderState: SidebarReorderState
 
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.controlActiveState) private var controlActiveState
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var isHovering = false
+
+    private var isSelected: Bool { model.selectedTabID == tab.id }
+    private var isMultiSelected: Bool { model.selectedTabIDs.contains(tab.id) }
+    private var surface: HorizontalTabSurfaceStyle {
+        HorizontalTabSurfaceStyle(
+            colorScheme: colorScheme,
+            controlActiveState: controlActiveState,
+            isPrivate: model.isPrivate
+        )
+    }
 
     var body: some View {
         ZStack(alignment: .topTrailing) {
@@ -1276,6 +1288,23 @@ private struct PinnedTabCard: View {
                 ZStack {
                     RoundedRectangle(cornerRadius: 12, style: .continuous)
                         .fill(cardFill)
+                        .overlay {
+                            if isSelected {
+                                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                    .strokeBorder(surface.activeTabBorder, lineWidth: 0.75)
+                            } else if isMultiSelected {
+                                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                    .strokeBorder(Color.accentColor.opacity(0.45), lineWidth: 0.75)
+                            } else {
+                                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                    .strokeBorder(.primary.opacity(isHovering ? 0.12 : 0.06), lineWidth: 0.75)
+                            }
+                        }
+                        .shadow(
+                            color: isSelected ? surface.activeTabShadowColor : .clear,
+                            radius: isSelected ? 4 : 0,
+                            y: isSelected ? 1.5 : 0
+                        )
 
                     TabFavicon(tab: tab, size: 24)
                         .offset(y: isHovering && tab.domain != nil ? -7 : 0)
@@ -1360,9 +1389,9 @@ private struct PinnedTabCard: View {
     }
 
     private var cardFill: Color {
-        model.selectedTabIDs.contains(tab.id)
-            ? Color.primary.opacity(0.12)
-            : Color.primary.opacity(0.055)
+        if isSelected { return surface.activeTabFill }
+        if isMultiSelected { return surface.multiSelectedTabFill }
+        return isHovering ? surface.hoveredTabFill : Color.primary.opacity(colorScheme == .dark ? 0.06 : 0.045)
     }
 
     @ViewBuilder
@@ -1443,8 +1472,20 @@ private struct TabRow: View {
     let reorderState: SidebarReorderState
     let depth: Int
 
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.controlActiveState) private var controlActiveState
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var isHovering = false
+
+    private var isSelected: Bool { model.selectedTabID == tab.id }
+    private var isMultiSelected: Bool { model.selectedTabIDs.contains(tab.id) }
+    private var surface: HorizontalTabSurfaceStyle {
+        HorizontalTabSurfaceStyle(
+            colorScheme: colorScheme,
+            controlActiveState: controlActiveState,
+            isPrivate: model.isPrivate
+        )
+    }
 
     var body: some View {
         HStack(spacing: 0) {
@@ -1490,7 +1531,14 @@ private struct TabRow: View {
 
     private var tabTitle: some View {
         VStack(alignment: .leading, spacing: 1) {
-            Text(tab.displayTitle).lineLimit(1)
+            Text(tab.displayTitle)
+                .fontWeight(isSelected ? .medium : .regular)
+                .foregroundStyle(
+                    isSelected
+                        ? Color.primary
+                        : (tab.lifecycleState == .evicted ? Color.primary.opacity(0.60) : Color.primary.opacity(0.86))
+                )
+                .lineLimit(1)
             if let domain = tab.domain, isHovering {
                 Text(domain)
                     .font(.caption2)
@@ -1520,15 +1568,24 @@ private struct TabRow: View {
 
     @ViewBuilder
     private var selectionBackground: some View {
-        if model.selectedTabIDs.contains(tab.id) || isHovering {
+        if isSelected {
             RoundedRectangle(cornerRadius: 9, style: .continuous)
-                .fill(
-                    model.selectedTabID == tab.id
-                        ? Color.primary.opacity(0.11)
-                        : (model.selectedTabIDs.contains(tab.id)
-                            ? Color.accentColor.opacity(0.13)
-                            : Color.primary.opacity(0.055))
-                )
+                .fill(surface.activeTabFill)
+                .overlay {
+                    RoundedRectangle(cornerRadius: 9, style: .continuous)
+                        .strokeBorder(surface.activeTabBorder, lineWidth: 0.75)
+                }
+                .shadow(color: surface.activeTabShadowColor, radius: 3, y: 1)
+        } else if isMultiSelected {
+            RoundedRectangle(cornerRadius: 9, style: .continuous)
+                .fill(surface.multiSelectedTabFill)
+                .overlay {
+                    RoundedRectangle(cornerRadius: 9, style: .continuous)
+                        .strokeBorder(Color.accentColor.opacity(0.45), lineWidth: 0.75)
+                }
+        } else if isHovering {
+            RoundedRectangle(cornerRadius: 9, style: .continuous)
+                .fill(surface.hoveredTabFill)
         }
     }
 
@@ -2317,25 +2374,59 @@ struct EvictedTabIndicator: View {
 
 private struct SidebarOmniboxButton: View {
     let model: BrowserWindowModel
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.controlActiveState) private var controlActiveState
+    @State private var isHovering = false
+
+    private var surface: HorizontalTabSurfaceStyle {
+        HorizontalTabSurfaceStyle(
+            colorScheme: colorScheme,
+            controlActiveState: controlActiveState,
+            isPrivate: model.isPrivate
+        )
+    }
 
     var body: some View {
         Button {
             model.presentOmnibox(clearText: false)
         } label: {
-            HStack(spacing: 9) {
-                Image(systemName: "magnifyingglass")
+            HStack(spacing: 8) {
+                Image(systemName: model.activeTab?.url?.scheme == "https" ? "lock.fill" : "magnifyingglass")
+                    .font(.system(size: 11.5, weight: .medium))
+                    .foregroundStyle(.secondary)
                 Text(model.activeTab?.domain ?? BrowserLocalization.string("search_or_address"))
+                    .font(.system(size: 12.5, weight: model.activeTab?.domain == nil ? .regular : .medium))
+                    .foregroundStyle(model.activeTab?.domain == nil ? .secondary : .primary)
                     .lineLimit(1)
                 Spacer()
                 Text("⌘L")
-                    .font(.caption)
+                    .font(.system(size: 10, weight: .medium))
                     .foregroundStyle(.tertiary)
+                    .padding(.horizontal, 5)
+                    .padding(.vertical, 1.5)
+                    .background(.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 4.5, style: .continuous))
             }
             .padding(.horizontal, 11)
             .frame(height: 34)
-            .background(.quaternary, in: RoundedRectangle(cornerRadius: 9))
+            .background(
+                isHovering ? surface.omniboxHoverFill : surface.omniboxFill,
+                in: RoundedRectangle(cornerRadius: 10, style: .continuous)
+            )
+            .overlay {
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .strokeBorder(
+                        isHovering ? surface.omniboxBorder.opacity(1.5) : surface.omniboxBorder,
+                        lineWidth: 0.75
+                    )
+            }
+            .shadow(
+                color: .black.opacity(colorScheme == .dark ? 0.16 : 0.045),
+                radius: 2,
+                y: 0.5
+            )
         }
         .buttonStyle(.plain)
+        .onHover { isHovering = $0 }
         .padding(.horizontal, 12)
         .accessibilityLabel(BrowserLocalization.string("address_and_search"))
     }

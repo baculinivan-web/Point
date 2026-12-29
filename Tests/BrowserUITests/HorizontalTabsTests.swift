@@ -194,6 +194,30 @@ struct HorizontalTabsTests {
         #expect(flippedOrigin == CGPoint(x: 61, y: 13))
     }
 
+    @Test
+    func inlineOmniboxAppliesToStandardHorizontalBarAndRevealsAutoHiddenChrome() {
+        let (model, cleanup) = makeModel()
+        defer { cleanup() }
+
+        #expect(!model.usesInlineTopOmnibox)
+
+        model.setTabBarLayout(.horizontal)
+        model.setHorizontalTabBarStyle(.standard)
+        #expect(model.usesInlineTopOmnibox)
+
+        model.toggleTopBarMode()
+        #expect(model.topBarMode == .autoHide)
+        #expect(!model.isTopBarVisible)
+
+        model.presentOmnibox(clearText: false)
+        #expect(model.isOmniboxPresented)
+        #expect(model.isTopBarVisible)
+        #expect(model.usesInlineTopOmnibox)
+
+        model.setHorizontalTabBarStyle(.minimal)
+        #expect(!model.usesInlineTopOmnibox)
+    }
+
     private func makeModel() -> (BrowserWindowModel, () -> Void) {
         let suiteName = "HorizontalTabsTests.\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suiteName)!

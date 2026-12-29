@@ -3,11 +3,16 @@ import BrowserCore
 import SwiftUI
 
 struct HorizontalOmniboxBar: View {
-    let model: BrowserWindowModel
+    @Bindable var model: BrowserWindowModel
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.controlActiveState) private var controlActiveState
     @State private var isHovering = false
     @State private var didCopyURL = false
+    @State private var highlightedSuggestionID: String?
+
+    private var isEditing: Bool {
+        model.isOmniboxPresented && model.usesInlineTopOmnibox
+    }
 
     private var surface: HorizontalTabSurfaceStyle {
         HorizontalTabSurfaceStyle(
@@ -19,112 +24,24 @@ struct HorizontalOmniboxBar: View {
 
     var body: some View {
         HStack(spacing: 4) {
-            if model.activeTab?.url != nil {
-                Button {
-                    model.presentSitePermissions()
-                } label: {
-                    Image(systemName: leadingIcon)
-                        .font(.system(size: 11, weight: .semibold))
-                        .foregroundStyle(isSecure ? Color.secondary : Color.orange)
-                        .frame(width: 24, height: 22)
-                        .contentShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
-                }
-                .buttonStyle(SidebarControlStyle())
-                .padding(.leading, 4)
-                .help(BrowserLocalization.string("site_permissions_tooltip"))
-                .accessibilityLabel(BrowserLocalization.string("site_permissions"))
-            }
-
-            Button {
-                model.presentOmnibox(clearText: false)
-            } label: {
-                HStack(spacing: 6) {
-                    if model.activeTab?.url == nil {
-                        Image(systemName: "magnifyingglass")
-                            .font(.system(size: 11.5, weight: .medium))
-                            .foregroundStyle(.secondary)
-                    }
-
-                    Text(displayAddress)
-                        .font(.system(size: 12.5, weight: model.activeTab?.domain == nil ? .regular : .medium))
-                        .foregroundStyle(model.activeTab?.domain == nil ? .secondary : .primary)
-                        .lineLimit(1)
-
-                    if let pageSubtitle {
-                        Text("— \(pageSubtitle)")
-                            .font(.system(size: 12))
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1)
-                    }
-
-                    Spacer(minLength: 4)
-
-                    if !isHovering || model.activeTab?.url == nil {
-                        Text("⌘L")
-                            .font(.system(size: 10, weight: .medium))
-                            .foregroundStyle(.tertiary)
-                            .padding(.horizontal, 5)
-                            .padding(.vertical, 1.5)
-                            .background(.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 4.5, style: .continuous))
-                    }
-                }
-                .padding(.leading, model.activeTab?.url == nil ? 10 : 2)
-                .padding(.trailing, isHovering && model.activeTab?.url != nil ? 2 : 8)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel(BrowserLocalization.string("address_and_search"))
-
-            if isHovering, let activeTab = model.activeTab, activeTab.url != nil {
-                HStack(spacing: 1) {
-                    Button {
-                        model.copyActivePageURL()
-                        didCopyURL = true
-                        Task { @MainActor in
-                            try? await Task.sleep(for: .milliseconds(1200))
-                            didCopyURL = false
-                        }
-                    } label: {
-                        Image(systemName: didCopyURL ? "checkmark" : "link")
-                            .font(.system(size: 10.5, weight: .semibold))
-                            .foregroundStyle(didCopyURL ? Color.green : Color.secondary)
-                            .frame(width: 24, height: 22)
-                            .contentShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
-                    }
-                    .buttonStyle(SidebarControlStyle())
-                    .help(BrowserLocalization.string(didCopyURL ? "copied" : "copy_address"))
-                    .accessibilityLabel(BrowserLocalization.string("copy_address"))
-
-                    if activeTab.spaceID != .bookmarks {
-                        Button {
-                            model.saveTabAsBookmark(activeTab.id)
-                        } label: {
-                            Image(systemName: "bookmark")
-                                .font(.system(size: 10.5, weight: .medium))
-                                .foregroundStyle(.secondary)
-                                .frame(width: 24, height: 22)
-                                .contentShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
-                        }
-                        .buttonStyle(SidebarControlStyle())
-                        .help(BrowserLocalization.string("save_to_bookmarks"))
-                        .accessibilityLabel(BrowserLocalization.string("save_to_bookmarks"))
-                    }
-                }
-                .padding(.trailing, 4)
-                .transition(.opacity)
+            if isEditing {
+                inlineEditingContent
+            } else {
+                idleDisplayContent
             }
         }
         .frame(height: 29)
         .background(
-            isHovering ? surface.omniboxHoverFill : surface.omniboxFill,
+            (isEditing || isHovering) ? surface.omniboxHoverFill : surface.omniboxFill,
             in: RoundedRectangle(cornerRadius: 9.5, style: .continuous)
         )
         .overlay {
             RoundedRectangle(cornerRadius: 9.5, style: .continuous)
                 .strokeBorder(
-                    isHovering ? surface.omniboxBorder.opacity(1.5) : surface.omniboxBorder,
-                    lineWidth: 0.75
+                    isEditing
+                        ? Color.accentColor.opacity(0.75)
+                        : (isHovering ? surface.omniboxBorder.opacity(1.5) : surface.omniboxBorder),
+                    lineWidth: isEditing ? 1.5 : 0.75
                 )
         }
         .shadow(
@@ -132,8 +49,206 @@ struct HorizontalOmniboxBar: View {
             radius: 2,
             y: 0.5
         )
+        .overlay(alignment: .top) {
+            if isEditing {
+                InlineOmniboxSuggestionsPanel(
+                    model: model,
+                    highlightedSuggestionID: $highlightedSuggestionID
+                )
+                .offset(y: 35)
+                .transition(.opacity.combined(with: .scale(scale: 0.98, anchor: .top)))
+                .zIndex(95)
+            }
+        }
         .animation(.easeOut(duration: 0.14), value: isHovering)
+        .animation(.easeOut(duration: 0.14), value: isEditing)
         .onHover { isHovering = $0 }
+        .onChange(of: isEditing) { _, editing in
+            if editing {
+                highlightedSuggestionID = nil
+                Task {
+                    await model.refreshOmniboxHistoryIfNeeded()
+                }
+            }
+        }
+        .onChange(of: model.omniboxText) {
+            highlightedSuggestionID = nil
+        }
+        .onChange(of: model.omniboxTabSuggestions) {
+            if isEditing {
+                model.refreshOmniboxSuggestions()
+            }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: BrowserWindowModel.omniboxHistoryClearedNotification)) { _ in
+            model.invalidateOmniboxHistory()
+        }
+    }
+
+    @ViewBuilder
+    private var inlineEditingContent: some View {
+        Menu {
+            Section(BrowserLocalization.string("default_search_engine")) {
+                ForEach(SearchEngine.allCases) { searchEngine in
+                    Button {
+                        model.selectSearchEngine(searchEngine)
+                    } label: {
+                        if model.searchEngine == searchEngine {
+                            Label(searchEngine.displayName, systemImage: "checkmark")
+                        } else {
+                            Text(searchEngine.displayName)
+                        }
+                    }
+                }
+            }
+        } label: {
+            SearchEngineIcon(searchEngine: model.searchEngine)
+                .scaleEffect(0.78)
+                .frame(width: 24, height: 22)
+        }
+        .menuStyle(.borderlessButton)
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .padding(.leading, 4)
+
+        InlineOmniboxTextField(
+            text: $model.omniboxText,
+            placeholder: BrowserLocalization.string("address_or_search_placeholder"),
+            onSubmit: { activateHighlightedSuggestionOrSubmit() },
+            onMoveHighlight: { offset in
+                highlightedSuggestionID = OmniboxSuggestions.highlightedID(
+                    in: model.omniboxSuggestions,
+                    current: highlightedSuggestionID,
+                    offset: offset
+                )
+            },
+            onCancel: { model.dismissOmnibox() }
+        )
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 2)
+
+        if !model.omniboxText.isEmpty {
+            Button {
+                model.omniboxText = ""
+            } label: {
+                Image(systemName: "xmark.circle.fill")
+                    .font(.system(size: 11.5))
+                    .foregroundStyle(.secondary)
+                    .frame(width: 24, height: 22)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .padding(.trailing, 4)
+            .accessibilityLabel(BrowserLocalization.string("clear"))
+        } else {
+            Spacer().frame(width: 8)
+        }
+    }
+
+    @ViewBuilder
+    private var idleDisplayContent: some View {
+        if model.activeTab?.url != nil {
+            Button {
+                model.presentSitePermissions()
+            } label: {
+                Image(systemName: leadingIcon)
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(isSecure ? Color.secondary : Color.orange)
+                    .frame(width: 24, height: 22)
+                    .contentShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+            }
+            .buttonStyle(SidebarControlStyle())
+            .padding(.leading, 4)
+            .help(BrowserLocalization.string("site_permissions_tooltip"))
+            .accessibilityLabel(BrowserLocalization.string("site_permissions"))
+        }
+
+        Button {
+            model.presentOmnibox(clearText: false)
+        } label: {
+            HStack(spacing: 6) {
+                if model.activeTab?.url == nil {
+                    Image(systemName: "magnifyingglass")
+                        .font(.system(size: 11.5, weight: .medium))
+                        .foregroundStyle(.secondary)
+                }
+
+                Text(displayAddress)
+                    .font(.system(size: 12.5, weight: model.activeTab?.domain == nil ? .regular : .medium))
+                    .foregroundStyle(model.activeTab?.domain == nil ? .secondary : .primary)
+                    .lineLimit(1)
+
+                if let pageSubtitle {
+                    Text("— \(pageSubtitle)")
+                        .font(.system(size: 12))
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
+
+                Spacer(minLength: 4)
+
+                if !isHovering || model.activeTab?.url == nil {
+                    Text("⌘L")
+                        .font(.system(size: 10, weight: .medium))
+                        .foregroundStyle(.tertiary)
+                        .padding(.horizontal, 5)
+                        .padding(.vertical, 1.5)
+                        .background(.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 4.5, style: .continuous))
+                }
+            }
+            .padding(.leading, model.activeTab?.url == nil ? 10 : 2)
+            .padding(.trailing, isHovering && model.activeTab?.url != nil ? 2 : 8)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(BrowserLocalization.string("address_and_search"))
+
+        if isHovering, let activeTab = model.activeTab, activeTab.url != nil {
+            HStack(spacing: 1) {
+                Button {
+                    model.copyActivePageURL()
+                    didCopyURL = true
+                    Task { @MainActor in
+                        try? await Task.sleep(for: .milliseconds(1200))
+                        didCopyURL = false
+                    }
+                } label: {
+                    Image(systemName: didCopyURL ? "checkmark" : "link")
+                        .font(.system(size: 10.5, weight: .semibold))
+                        .foregroundStyle(didCopyURL ? Color.green : Color.secondary)
+                        .frame(width: 24, height: 22)
+                        .contentShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+                }
+                .buttonStyle(SidebarControlStyle())
+                .help(BrowserLocalization.string(didCopyURL ? "copied" : "copy_address"))
+                .accessibilityLabel(BrowserLocalization.string("copy_address"))
+
+                if activeTab.spaceID != .bookmarks {
+                    Button {
+                        model.saveTabAsBookmark(activeTab.id)
+                    } label: {
+                        Image(systemName: "bookmark")
+                            .font(.system(size: 10.5, weight: .medium))
+                            .foregroundStyle(.secondary)
+                            .frame(width: 24, height: 22)
+                            .contentShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+                    }
+                    .buttonStyle(SidebarControlStyle())
+                    .help(BrowserLocalization.string("save_to_bookmarks"))
+                    .accessibilityLabel(BrowserLocalization.string("save_to_bookmarks"))
+                }
+            }
+            .padding(.trailing, 4)
+            .transition(.opacity)
+        }
+    }
+
+    private func activateHighlightedSuggestionOrSubmit() {
+        if let suggestion = model.omniboxSuggestions.first(where: { $0.id == highlightedSuggestionID }) {
+            model.activateOmniboxSuggestion(suggestion)
+        } else {
+            model.submitOmnibox()
+        }
     }
 
     private var isSecure: Bool {

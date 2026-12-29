@@ -448,6 +448,14 @@ public final class BrowserWindowModel: WebEngineEventSink {
         tabBarLayout == .horizontal && isTopBarVisible
     }
 
+    /// Whether `⌘L` / clicking the address bar edits inline inside the top
+    /// toolbar instead of opening the centered overlay.
+    public var usesInlineTopOmnibox: Bool {
+        tabBarLayout == .horizontal
+            && horizontalTabBarStyle == .standard
+            && !isNewTabComposerPresented
+    }
+
     public var showsWindowTrafficLights: Bool {
         switch tabBarLayout {
         case .vertical: isSidebarVisible
@@ -1943,6 +1951,9 @@ public final class BrowserWindowModel: WebEngineEventSink {
             omniboxText = ""
         } else {
             omniboxText = activeTab?.url?.absoluteString ?? ""
+        }
+        if tabBarLayout == .horizontal && horizontalTabBarStyle == .standard {
+            isTopBarVisible = true
         }
         isOmniboxPresented = true
     }

@@ -51,14 +51,6 @@ struct HorizontalPinnedTabItem: View {
                         }
                 }
                 .frame(width: 32, height: isMinimal ? 32 : 30)
-                .overlay(alignment: .bottom) {
-                    if isSelected {
-                        Capsule()
-                            .fill(Color.accentColor)
-                            .frame(width: 10, height: 2.25)
-                            .padding(.bottom, 2)
-                    }
-                }
                 .background {
                     RoundedRectangle(cornerRadius: 9, style: .continuous)
                         .fill(backgroundFill)
@@ -525,6 +517,7 @@ struct HorizontalFolderGroupView: View {
     let hoverState: HorizontalTabHoverState
     let isMinimal: Bool
     let tabWidth: CGFloat
+    var depth: Int = 0
 
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -564,7 +557,7 @@ struct HorizontalFolderGroupView: View {
                             reorderState: reorderState,
                             hoverState: hoverState,
                             isMinimal: isMinimal,
-                            width: min(tabWidth, isMinimal ? 152 : 172)
+                            width: min(tabWidth, isMinimal ? 148 : 168)
                         )
                         .id(tab.id)
                     case let .folder(subfolder):
@@ -578,10 +571,14 @@ struct HorizontalFolderGroupView: View {
                             )
                             .id(subfolder.id)
                         } else {
-                            HorizontalSubfolderPopoverChip(
+                            HorizontalFolderGroupView(
                                 model: model,
                                 folder: subfolder,
-                                isMinimal: isMinimal
+                                reorderState: reorderState,
+                                hoverState: hoverState,
+                                isMinimal: isMinimal,
+                                tabWidth: tabWidth,
+                                depth: depth + 1
                             )
                             .id(subfolder.id)
                         }
@@ -590,14 +587,22 @@ struct HorizontalFolderGroupView: View {
             }
         }
         .padding(.horizontal, folder.isExpanded ? 3 : 0)
-        .padding(.vertical, folder.isExpanded ? 2 : 0)
+        .padding(.vertical, folder.isExpanded ? (depth == 0 ? 2 : 1) : 0)
         .background {
             if folder.isExpanded {
-                RoundedRectangle(cornerRadius: 11, style: .continuous)
-                    .fill(.primary.opacity(colorScheme == .dark ? 0.08 : 0.055))
+                let cornerRadius: CGFloat = depth == 0 ? 11 : 9.5
+                RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                    .fill(.primary.opacity(
+                        colorScheme == .dark
+                            ? (depth == 0 ? 0.08 : 0.06)
+                            : (depth == 0 ? 0.055 : 0.04)
+                    ))
                     .overlay {
-                        RoundedRectangle(cornerRadius: 11, style: .continuous)
-                            .strokeBorder(.primary.opacity(colorScheme == .dark ? 0.14 : 0.10), lineWidth: 0.75)
+                        RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                            .strokeBorder(
+                                .primary.opacity(colorScheme == .dark ? 0.14 : 0.10),
+                                lineWidth: 0.75
+                            )
                     }
             }
         }
