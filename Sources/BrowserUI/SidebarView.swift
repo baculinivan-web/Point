@@ -1286,25 +1286,16 @@ private struct PinnedTabCard: View {
                 )
             } label: {
                 ZStack {
-                    RoundedRectangle(cornerRadius: 12, style: .continuous)
-                        .fill(cardFill)
-                        .overlay {
-                            if isSelected {
-                                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                    .strokeBorder(surface.activeTabBorder, lineWidth: 0.75)
-                            } else if isMultiSelected {
-                                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                    .strokeBorder(Color.accentColor.opacity(0.45), lineWidth: 0.75)
-                            } else {
-                                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                    .strokeBorder(.primary.opacity(isHovering ? 0.12 : 0.06), lineWidth: 0.75)
-                            }
-                        }
-                        .shadow(
-                            color: isSelected ? surface.activeTabShadowColor : .clear,
-                            radius: isSelected ? 4 : 0,
-                            y: isSelected ? 1.5 : 0
-                        )
+                    if isSelected {
+                        Color.clear
+                            .browserInteractiveGlass(
+                                cornerRadius: 12,
+                                tint: surface.activeGlassTint
+                            )
+                    } else {
+                        RoundedRectangle(cornerRadius: 12, style: .continuous)
+                            .fill(cardFill)
+                    }
 
                     TabFavicon(tab: tab, size: 24)
                         .offset(y: isHovering && tab.domain != nil ? -7 : 0)
@@ -1389,9 +1380,8 @@ private struct PinnedTabCard: View {
     }
 
     private var cardFill: Color {
-        if isSelected { return surface.activeTabFill }
         if isMultiSelected { return surface.multiSelectedTabFill }
-        return isHovering ? surface.hoveredTabFill : Color.primary.opacity(colorScheme == .dark ? 0.06 : 0.045)
+        return isHovering ? surface.hoveredTabFill : Color.primary.opacity(0.055)
     }
 
     @ViewBuilder
@@ -1569,22 +1559,16 @@ private struct TabRow: View {
     @ViewBuilder
     private var selectionBackground: some View {
         if isSelected {
-            RoundedRectangle(cornerRadius: 9, style: .continuous)
-                .fill(surface.activeTabFill)
-                .overlay {
-                    RoundedRectangle(cornerRadius: 9, style: .continuous)
-                        .strokeBorder(surface.activeTabBorder, lineWidth: 0.75)
-                }
-                .shadow(color: surface.activeTabShadowColor, radius: 3, y: 1)
+            Color.clear
+                .browserInteractiveGlass(
+                    cornerRadius: 10,
+                    tint: surface.activeGlassTint
+                )
         } else if isMultiSelected {
-            RoundedRectangle(cornerRadius: 9, style: .continuous)
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
                 .fill(surface.multiSelectedTabFill)
-                .overlay {
-                    RoundedRectangle(cornerRadius: 9, style: .continuous)
-                        .strokeBorder(Color.accentColor.opacity(0.45), lineWidth: 0.75)
-                }
         } else if isHovering {
-            RoundedRectangle(cornerRadius: 9, style: .continuous)
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
                 .fill(surface.hoveredTabFill)
         }
     }
@@ -2408,25 +2392,9 @@ private struct SidebarOmniboxButton: View {
             }
             .padding(.horizontal, 11)
             .frame(height: 34)
-            .background(
-                isHovering ? surface.omniboxHoverFill : surface.omniboxFill,
-                in: RoundedRectangle(cornerRadius: 10, style: .continuous)
-            )
-            .overlay {
-                RoundedRectangle(cornerRadius: 10, style: .continuous)
-                    .strokeBorder(
-                        isHovering ? surface.omniboxBorder.opacity(1.5) : surface.omniboxBorder,
-                        lineWidth: 0.75
-                    )
-            }
-            .shadow(
-                color: .black.opacity(colorScheme == .dark ? 0.16 : 0.045),
-                radius: 2,
-                y: 0.5
-            )
+            .browserInteractiveGlass(cornerRadius: 10, tint: surface.activeGlassTint)
         }
         .buttonStyle(.plain)
-        .onHover { isHovering = $0 }
         .padding(.horizontal, 12)
         .accessibilityLabel(BrowserLocalization.string("address_and_search"))
     }

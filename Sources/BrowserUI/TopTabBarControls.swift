@@ -31,24 +31,13 @@ struct HorizontalOmniboxBar: View {
             }
         }
         .frame(height: 29)
-        .background(
-            (isEditing || isHovering) ? surface.omniboxHoverFill : surface.omniboxFill,
-            in: RoundedRectangle(cornerRadius: 9.5, style: .continuous)
-        )
+        .browserInteractiveGlass(cornerRadius: 9.5, tint: surface.activeGlassTint)
         .overlay {
-            RoundedRectangle(cornerRadius: 9.5, style: .continuous)
-                .strokeBorder(
-                    isEditing
-                        ? Color.accentColor.opacity(0.75)
-                        : (isHovering ? surface.omniboxBorder.opacity(1.5) : surface.omniboxBorder),
-                    lineWidth: isEditing ? 1.5 : 0.75
-                )
+            if isEditing {
+                RoundedRectangle(cornerRadius: 9.5, style: .continuous)
+                    .strokeBorder(Color.accentColor.opacity(0.75), lineWidth: 1.5)
+            }
         }
-        .shadow(
-            color: .black.opacity(colorScheme == .dark ? 0.16 : 0.045),
-            radius: 2,
-            y: 0.5
-        )
         .overlay(alignment: .top) {
             if isEditing {
                 InlineOmniboxSuggestionsPanel(

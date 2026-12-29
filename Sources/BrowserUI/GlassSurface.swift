@@ -76,4 +76,19 @@ extension View {
             )
         )
     }
+
+    /// Native macOS 26 Liquid Glass surface for active tabs, pinned cards,
+    /// and address fields without manual fake borders or shadows.
+    func browserInteractiveGlass(
+        cornerRadius: CGFloat = 10,
+        tint: Color? = nil
+    ) -> some View {
+        modifier(
+            BrowserTintedGlass(
+                cornerRadius: cornerRadius,
+                tint: tint,
+                isInteractive: true
+            )
+        )
+    }
 }

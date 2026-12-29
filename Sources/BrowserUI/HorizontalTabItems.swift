@@ -52,23 +52,17 @@ struct HorizontalPinnedTabItem: View {
                 }
                 .frame(width: 32, height: isMinimal ? 32 : 30)
                 .background {
-                    RoundedRectangle(cornerRadius: 9, style: .continuous)
-                        .fill(backgroundFill)
-                }
-                .overlay {
                     if isSelected {
+                        Color.clear
+                            .browserInteractiveGlass(
+                                cornerRadius: 9,
+                                tint: surface.activeGlassTint
+                            )
+                    } else {
                         RoundedRectangle(cornerRadius: 9, style: .continuous)
-                            .strokeBorder(surface.activeTabBorder, lineWidth: 0.75)
-                    } else if isMultiSelected {
-                        RoundedRectangle(cornerRadius: 9, style: .continuous)
-                            .strokeBorder(Color.accentColor.opacity(0.45), lineWidth: 0.75)
+                            .fill(backgroundFill)
                     }
                 }
-                .shadow(
-                    color: isSelected ? surface.activeTabShadowColor : .clear,
-                    radius: isSelected ? 3 : 0,
-                    y: isSelected ? 1 : 0
-                )
                 .contentShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
             }
             .buttonStyle(.plain)
@@ -122,7 +116,6 @@ struct HorizontalPinnedTabItem: View {
     }
 
     private var backgroundFill: Color {
-        if isSelected { return surface.activeTabFill }
         if isMultiSelected { return surface.multiSelectedTabFill }
         return isHovering ? surface.hoveredTabFill : .clear
     }
@@ -238,23 +231,17 @@ struct HorizontalRegularTabItem: View {
         .padding(.trailing, showsCloseButton ? 5 : 8)
         .frame(width: effectiveWidth, height: isMinimal ? 32 : 30)
         .background {
-            RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                .fill(backgroundFill)
-        }
-        .overlay {
             if isSelected {
+                Color.clear
+                    .browserInteractiveGlass(
+                        cornerRadius: cornerRadius,
+                        tint: surface.activeGlassTint
+                    )
+            } else {
                 RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                    .strokeBorder(surface.activeTabBorder, lineWidth: 0.75)
-            } else if isMultiSelected {
-                RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                    .strokeBorder(Color.accentColor.opacity(0.45), lineWidth: 0.75)
+                    .fill(backgroundFill)
             }
         }
-        .shadow(
-            color: isSelected ? surface.activeTabShadowColor : .clear,
-            radius: isSelected ? 3 : 0,
-            y: isSelected ? 1 : 0
-        )
         .animation(reduceMotion ? nil : .easeOut(duration: 0.14), value: isHovering)
         .animation(reduceMotion ? nil : .easeOut(duration: 0.16), value: isSelected)
         .onHover { hovering in
@@ -363,7 +350,6 @@ struct HorizontalRegularTabItem: View {
     }
 
     private var backgroundFill: Color {
-        if isSelected { return surface.activeTabFill }
         if isMultiSelected { return surface.multiSelectedTabFill }
         return isHovering ? surface.hoveredTabFill : .clear
     }
@@ -478,21 +464,17 @@ struct HorizontalSplitTabItem: View {
         }
         .frame(height: isMinimal ? 32 : 30)
         .background {
-            RoundedRectangle(cornerRadius: 9, style: .continuous)
-                .fill(isActiveSplit ? surface.activeTabFill : (isHovering ? surface.hoveredTabFill : .clear))
+            if isActiveSplit {
+                Color.clear
+                    .browserInteractiveGlass(
+                        cornerRadius: 9,
+                        tint: surface.activeGlassTint
+                    )
+            } else {
+                RoundedRectangle(cornerRadius: 9, style: .continuous)
+                    .fill(isHovering ? surface.hoveredTabFill : Color.primary.opacity(0.04))
+            }
         }
-        .overlay {
-            RoundedRectangle(cornerRadius: 9, style: .continuous)
-                .strokeBorder(
-                    isActiveSplit ? Color.accentColor.opacity(0.45) : surface.dividerColor,
-                    lineWidth: 0.75
-                )
-        }
-        .shadow(
-            color: isActiveSplit ? surface.activeTabShadowColor : .clear,
-            radius: isActiveSplit ? 3 : 0,
-            y: isActiveSplit ? 1 : 0
-        )
         .onHover { isHovering = $0 }
         .opacity(reorderState.anchorFolder?.id == folder.id ? 0 : 1)
         .background {
