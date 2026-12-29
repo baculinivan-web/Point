@@ -177,37 +177,6 @@ private struct SideAppMetalAuraView: NSViewRepresentable {
             return fract((p3.x + p3.y) * p3.z);
         }
 
-        static float2 hash22(float2 p) {
-            float3 p3 = fract(float3(p.xyx) * float3(0.1031, 0.1030, 0.0973));
-            p3 += dot(p3, p3.yzx + 33.33);
-            return fract((p3.xx + p3.yz) * p3.zy);
-        }
-
-        static float sparkleLayer(float2 p, float scale, float t, float speed, float densityThreshold) {
-            float2 sp = p * scale;
-            sp.y -= t * speed;
-            float2 cell = floor(sp);
-            float2 local = fract(sp) - 0.5;
-
-            float2 rnd = hash22(cell);
-            if (rnd.x < densityThreshold) return 0.0;
-
-            float2 offset = (rnd - 0.5) * 0.62;
-            offset.x += 0.08 * sin(t * 1.1 + rnd.y * 6.2831);
-            float2 d = local - offset;
-
-            float dist = length(d);
-            float core = exp(-dist * dist * 58.0);
-            // Delicate 4-point star glint.
-            float crossH = exp(-abs(d.y) * 44.0) * exp(-abs(d.x) * 9.5);
-            float crossV = exp(-abs(d.x) * 44.0) * exp(-abs(d.y) * 9.5);
-            float star = core + (crossH + crossV) * 0.36;
-
-            float phase = rnd.y * 6.28318 + rnd.x * 13.0;
-            float twinkle = pow(0.5 + 0.5 * sin(t * (2.0 + rnd.x * 2.4) + phase), 3.4);
-            return star * twinkle;
-        }
-
         fragment float4 sideAppAuraFragment(
             VertexOut in [[stage_in]],
             constant Uniforms &u [[buffer(0)]]
@@ -281,18 +250,7 @@ private struct SideAppMetalAuraView: NSViewRepresentable {
                 col = mix(col, float3(1.0), successPulse * 0.42);
             }
 
-            // Two layers of subtle drifting starlight sparkles.
-            float sparkleBoost = (u.mode > 0.5 && u.mode < 1.5) ? (1.0 + exp(-u.stateElapsed * 1.4) * 1.1) : 1.0;
-            float s1 = sparkleLayer(p, 7.5, u.time, 0.16, 0.66);
-            float s2 = sparkleLayer(p + float2(1.7, -0.9), 13.0, u.time, 0.24, 0.72) * 0.7;
-            float sparkles = (s1 + s2) * sparkleBoost;
-            if (u.isDark > 0.5) {
-                col += sparkleTint * (sparkles * 0.65);
-            } else {
-                col = mix(col, sparkleTint, clamp(sparkles * 0.48, 0.0, 0.65));
-            }
-
-            float grain = (hash12(in.position.xy + fract(u.time) * 100.0) - 0.5) * 0.011;
+            float grain = (hash12(in.position.xy + fract(u.time) * 100.0) - 0.5) * 0.014;
             col = clamp(col + grain, 0.0, 1.0);
             float alpha = u.isDark > 0.5 ? 0.84 : 0.82;
             return float4(col, alpha);
@@ -384,12 +342,7 @@ struct SideAppConnectingOverlayView: View {
             EmptyView()
 
         case .connecting(let providerName):
-            VStack(spacing: 12) {
-                Image(systemName: "sparkles")
-                    .font(.system(size: 18, weight: .medium))
-                    .foregroundStyle(colorScheme == .dark ? Color.white.opacity(0.82) : Color.black.opacity(0.72))
-                    .symbolEffect(.pulse.wholeSymbol, options: .repeating)
-
+            VStack(spacing: 10) {
                 SideAppShimmerText(
                     text: BrowserLocalization.string("mcp_connecting_overlay_provider", providerName),
                     isDark: colorScheme == .dark

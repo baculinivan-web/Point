@@ -499,7 +499,7 @@ public enum PointMCPAutoConnectAdapter {
     const isNegativeActionButton = (el) => {
       const haystack = norm((el.innerText || el.textContent || '') + ' ' + (el.getAttribute('aria-label') || ''));
       if (!haystack) return true;
-      return /\\b(cancel|close|back|dismiss|delete|remove|disconnect|disable|learn more|revoke|edit|settings)\\b|отмен|закрыт|назад|удалит|отключ|подробнее|редактир/i.test(haystack);
+      return /\\b(cancel|close|back|dismiss|delete|remove|disconnect|disable|learn more|revoke|edit|settings|extra header|add header)\\b|отмен|закрыт|назад|удалит|отключ|подробнее|редактир|заголов/i.test(haystack);
     };
 
     const findActionButton = (root, keywords, { allowSubmitFallback = true, exactOnly = false } = {}) => {
@@ -671,8 +671,19 @@ public enum PointMCPAutoConnectAdapter {
       inputs = found.pair;
     }
 
-    const renderedContinueBtn = queryFirstRendered(formContainer, config?.continueButtonSelectors);
-    const isURLOnlyStep = Boolean(renderedContinueBtn) && !inputs.nameInput;
+    const findContinueButtonRendered = (root) => {
+      const bySelector = queryFirstRendered(root, config?.continueButtonSelectors);
+      if (bySelector) return bySelector;
+      if (config?.providerID !== 'claude') return null;
+      return Array.from(root.querySelectorAll('button')).find((el) => {
+        if (!isRendered(el)) return false;
+        const txt = norm(el.innerText || el.textContent || '');
+        return txt === 'continue' || txt === 'продолжить';
+      }) || null;
+    };
+
+    const renderedContinueBtn = findContinueButtonRendered(formContainer);
+    const isURLOnlyStep = Boolean(renderedContinueBtn);
 
     if (!isURLOnlyStep && inputs.nameInput && !isURLInputField(inputs.nameInput)) {
       setReactInputValue(inputs.nameInput, connectorName);
@@ -686,19 +697,21 @@ public enum PointMCPAutoConnectAdapter {
       setReactInputValue(inputs.urlInput, mcpURL);
       await delay(100);
     }
-    selectNoAuthIfPresent(formContainer);
-    await delay(150);
+    if (!isURLOnlyStep) {
+      selectNoAuthIfPresent(formContainer);
+      await delay(150);
+    }
 
     // Claude 2-step wizard: Step 1 only has URL + Continue ("Checking the server…") -> wait for Step 2.
     if (renderedContinueBtn) {
-      const enabledContinueBtn = await waitUntil(
-        () => queryFirstVisible(formContainer, config?.continueButtonSelectors),
-        3000
-      );
+      const enabledContinueBtn = await waitUntil(() => {
+        const candidate = findContinueButtonRendered(formContainer);
+        return candidate && isVisible(candidate) ? candidate : null;
+      }, 3000);
       if (!enabledContinueBtn) {
         return { status: 'awaiting_confirmation' };
       }
-      // Final guard right before Continue: ensure URL input was never polluted.
+      // Final guard right before Continue: ensure URL input holds only the clean MCP URL.
       if ((inputs.urlInput.value || '').trim() !== mcpURL) {
         setReactInputValue(inputs.urlInput, mcpURL);
         await delay(120);
@@ -711,7 +724,7 @@ public enum PointMCPAutoConnectAdapter {
         if (hasVisibleError(dialog)) return 'error';
         // Use isRendered (ignoring temporary disabled state during "Checking the server…").
         const stillStep1URL = queryFirstRendered(dialog, config?.urlInputSelectors);
-        const stillStep1Continue = queryFirstRendered(dialog, config?.continueButtonSelectors);
+        const stillStep1Continue = findContinueButtonRendered(dialog);
         if (!stillStep1URL && !stillStep1Continue) return 'advanced';
         const step2Check = findConnectorInputs(dialog, false);
         if (step2Check.nameInput && !isURLInputField(step2Check.nameInput)) return 'advanced';

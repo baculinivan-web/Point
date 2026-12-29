@@ -82,6 +82,7 @@ struct PointMCPAutoConnectTests {
               <div><input id="c-name" type="text" value="Baculinivan MCP" style="width:280px;height:30px;"></div>
               <div>Sign-in method</div>
               <button id="sign-in-dropdown" type="button" aria-haspopup="listbox">No sign-in Detected</button>
+              <button id="extra-header-btn" type="button">+ Add extra header</button>
               <button id="finish-btn" type="button">Add</button>
               <button id="back-btn" type="button">Back</button>
             </div>
