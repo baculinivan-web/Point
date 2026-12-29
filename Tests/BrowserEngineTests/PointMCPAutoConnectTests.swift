@@ -188,6 +188,87 @@ struct PointMCPAutoConnectTests {
         #expect(session.navigationFinishCount > baseline)
     }
 
+    @Test("Ignores connectors search bar, targets topmost nested modal, and auto-fills when modal opens manually")
+    func ignoresSearchBarAndAutoFillsManuallyOpenedModal() async throws {
+        let session = WebEngineSession(tabID: TabID(), websiteDataStore: .nonPersistent(), isSideApp: true)
+        defer { session.invalidate() }
+        session.webView.frame = CGRect(x: 0, y: 0, width: 640, height: 720)
+        let mcpURL = URL(string: "https://relay.point.dev/m/" + String(repeating: "z", count: 43))!
+
+        // 1. Settings dialog containing a search bar + Add button that opens a SECOND nested dialog.
+        let nestedHTML = """
+        <!doctype html>
+        <html><body>
+          <aside><button id="sidebar-create">Create</button></aside>
+          <div id="settings-dialog" role="dialog" style="width:500px;height:500px;">
+            <input id="search-box" type="text" placeholder="Search apps and connectors" style="width:300px;height:30px;">
+            <button id="real-create" type="button">Create an MCP app</button>
+          </div>
+          <div id="create-dialog" role="dialog" style="display:none;width:420px;height:360px;">
+            <input id="app-name" type="text" placeholder="Name" style="width:260px;height:30px;">
+            <input id="app-url" type="url" placeholder="MCP server URL" style="width:260px;height:30px;">
+            <button id="confirm-create" type="button">Create</button>
+          </div>
+          <script>
+            window.__created = null;
+            document.getElementById('real-create').addEventListener('click', () => {
+              document.getElementById('create-dialog').style.display = 'block';
+            });
+            document.getElementById('confirm-create').addEventListener('click', () => {
+              window.__created = {
+                search: document.getElementById('search-box').value,
+                name: document.getElementById('app-name').value,
+                url: document.getElementById('app-url').value
+              };
+            });
+          </script>
+        </body></html>
+        """
+        try await loadHTML(nestedHTML, baseURL: URL(string: "https://chatgpt.com/#settings/Apps")!, in: session.webView)
+        let status = await session.runMCPAutoConnect(provider: .chatgpt, mcpURL: mcpURL, timeoutMilliseconds: 2_000)
+        #expect(status == .connected)
+
+        let searchVal = try await session.webView.evaluateJavaScript("window.__created?.search") as? String
+        let createdName = try await session.webView.evaluateJavaScript("window.__created?.name") as? String
+        let createdURL = try await session.webView.evaluateJavaScript("window.__created?.url") as? String
+        #expect(searchVal == "")
+        #expect(createdName == "Point")
+        #expect(createdURL == mcpURL.absoluteString)
+
+        // 2. When auto-click falls back, opening the connector modal manually still triggers the MutationObserver auto-filler.
+        let manualHTML = """
+        <!doctype html>
+        <html><body>
+          <input id="search" type="search" placeholder="Search" style="width:240px;height:30px;">
+          <button id="obscure-btn" type="button">Custom Setup</button>
+          <div id="host"></div>
+          <script>
+            window.__openManualModal = () => {
+              document.getElementById('host').innerHTML = `
+                <div role="dialog" style="width:400px;height:300px;">
+                  <input id="m-name" placeholder="Name" style="width:240px;height:30px;">
+                  <input id="m-url" type="url" placeholder="Remote MCP Server URL" style="width:240px;height:30px;">
+                </div>
+              `;
+            };
+          </script>
+        </body></html>
+        """
+        try await loadHTML(manualHTML, baseURL: URL(string: "https://claude.ai/settings/connectors")!, in: session.webView)
+        let fallbackStatus = await session.runMCPAutoConnect(provider: .claude, mcpURL: mcpURL, timeoutMilliseconds: 500)
+        if case .fallbackNeeded = fallbackStatus {
+            // expected
+        } else {
+            Issue.record("Expected fallbackNeeded, got \(fallbackStatus)")
+        }
+        _ = try await session.webView.evaluateJavaScript("window.__openManualModal();")
+        try await Task.sleep(for: .milliseconds(150))
+        let autoFilledName = try await session.webView.evaluateJavaScript("document.getElementById('m-name')?.value") as? String
+        let autoFilledURL = try await session.webView.evaluateJavaScript("document.getElementById('m-url')?.value") as? String
+        #expect(autoFilledName == "Point")
+        #expect(autoFilledURL == mcpURL.absoluteString)
+    }
+
     private func loadHTML(_ html: String, baseURL: URL, in webView: WKWebView) async throws {
         let watcher = MCPTestNavigationWatcher()
         let previousDelegate = webView.navigationDelegate
