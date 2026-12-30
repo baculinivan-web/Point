@@ -142,20 +142,18 @@ struct SidebarView: View {
                     }
 
                     ScrollView {
-                        GlassEffectContainer(spacing: 0) {
-                            LazyVStack(alignment: .leading, spacing: 4) {
-                                FolderTree(
-                                    model: model,
-                                    reorderState: reorderState,
-                                    parentID: nil,
-                                    depth: 0
-                                )
+                        LazyVStack(alignment: .leading, spacing: 4) {
+                            FolderTree(
+                                model: model,
+                                reorderState: reorderState,
+                                parentID: nil,
+                                depth: 0
+                            )
 
-                                NewTabRow(model: model, reorderState: reorderState)
-                            }
-                            .padding(.horizontal, 8)
-                            .padding(.vertical, 10)
+                            NewTabRow(model: model, reorderState: reorderState)
                         }
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 10)
                     }
                     .onScrollGeometryChange(for: VerticalScrollMetrics.self) { geo in
                         VerticalScrollMetrics(
@@ -1807,7 +1805,7 @@ private struct FolderRow: View {
             HStack(spacing: 7) {
                 Image(systemName: "chevron.right")
                     .font(.system(size: 9, weight: .bold))
-                    .foregroundStyle(.tertiary)
+                    .foregroundStyle(.secondary)
                     .rotationEffect(.degrees(folder.isExpanded ? 90 : 0))
                     .frame(width: 13, height: 22)
                     .animation(
@@ -1854,7 +1852,7 @@ private struct FolderRow: View {
 
                 Text("\(model.tabCount(in: folder.id))")
                     .font(.caption2.monospacedDigit())
-                    .foregroundStyle(.tertiary)
+                    .foregroundStyle(.secondary)
                     .padding(.horizontal, 6)
                     .frame(height: 18)
                     .background(.quaternary, in: Capsule())
@@ -1862,10 +1860,7 @@ private struct FolderRow: View {
             }
             .padding(.horizontal, 7)
             .frame(minHeight: 34)
-            .background {
-                Color.clear
-                    .browserInteractiveGlass(cornerRadius: 10, tint: surface.activeGlassTint)
-            }
+            .browserInteractiveGlass(cornerRadius: 10, tint: surface.activeGlassTint)
             .overlay {
                 if placement == .inside {
                     RoundedRectangle(cornerRadius: 10, style: .continuous)
