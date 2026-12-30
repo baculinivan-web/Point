@@ -40,7 +40,7 @@ struct HorizontalPinnedTabItem: View {
                 ZStack {
                     TabLoadingFavicon(tab: tab, size: 17)
                         .overlay {
-                            if tab.lifecycleState == .evicted || tab.lifecycleState == .suspended {
+                            if tab.showsEvictionIndicator || tab.lifecycleState == .suspended {
                                 RoundedRectangle(cornerRadius: 5, style: .continuous)
                                     .strokeBorder(
                                         style: StrokeStyle(lineWidth: 0.75, dash: [2, 2])
@@ -139,7 +139,7 @@ struct HorizontalRegularTabItem: View {
     private var isSelected: Bool { model.selectedTabID == tab.id }
     private var isMultiSelected: Bool { model.selectedTabIDs.contains(tab.id) }
     private var isSleeping: Bool {
-        tab.lifecycleState == .evicted || tab.lifecycleState == .suspended
+        tab.showsEvictionIndicator || tab.lifecycleState == .suspended
     }
     private var surface: HorizontalTabSurfaceStyle {
         HorizontalTabSurfaceStyle(

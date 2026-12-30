@@ -397,6 +397,76 @@ struct PointMCPAutoConnectTests {
         #expect(autoFilledURL == mcpURL.absoluteString)
     }
 
+    @Test("Detects sign-in pages and unauthenticated gates without false positives")
+    func detectsSignInRequiredBeforeConnecting() async throws {
+        // 1. URL classification helpers.
+        #expect(PointMCPAutoConnectAdapter.isAuthURL(URL(string: "https://claude.ai/login?returnTo=/plugins/yours")!, for: .claude))
+        #expect(PointMCPAutoConnectAdapter.isAuthURL(URL(string: "https://auth.openai.com/log-in")!, for: .chatgpt))
+        #expect(PointMCPAutoConnectAdapter.isAuthURL(URL(string: "https://accounts.google.com/v3/signin/identifier")!, for: .gemini))
+        #expect(!PointMCPAutoConnectAdapter.isAuthURL(URL(string: "https://claude.ai/plugins/yours")!, for: .claude))
+        #expect(PointMCPAutoConnectAdapter.isProviderAppURL(URL(string: "https://claude.ai/plugins/yours")!, for: .claude))
+        #expect(PointMCPAutoConnectAdapter.isProviderAppURL(URL(string: "https://chatgpt.com/plugins")!, for: .chatgpt))
+        #expect(PointMCPAutoConnectAdapter.isProviderAppURL(URL(string: "https://gemini.google.com/app")!, for: .gemini))
+        #expect(!PointMCPAutoConnectAdapter.isProviderAppURL(URL(string: "https://accounts.google.com/ServiceLogin")!, for: .gemini))
+
+        let session = WebEngineSession(tabID: TabID(), websiteDataStore: .nonPersistent(), isSideApp: true)
+        defer { session.invalidate() }
+        session.webView.frame = CGRect(x: 0, y: 0, width: 640, height: 720)
+        let mcpURL = URL(string: "https://relay.point.dev/m/" + String(repeating: "a", count: 43))!
+
+        // 2. Claude sign-in page (even when loaded on a non-/login URL) returns signInRequired.
+        let claudeLoginHTML = """
+        <!doctype html>
+        <html><body>
+          <h1>Log in to Claude</h1>
+          <button type="button" style="width:240px;height:40px;">Continue with Google</button>
+          <input type="email" placeholder="Enter your email" style="width:240px;height:36px;">
+        </body></html>
+        """
+        try await loadHTML(claudeLoginHTML, baseURL: URL(string: "https://claude.ai/plugins/yours")!, in: session.webView)
+        #expect(await session.detectMCPSignInRequired(provider: .claude))
+        #expect(await session.runMCPAutoConnect(provider: .claude, mcpURL: mcpURL, timeoutMilliseconds: 1_500) == .signInRequired)
+
+        // 3. ChatGPT logged-out plugins page with login button returns signInRequired.
+        let chatGPTLoggedOutHTML = """
+        <!doctype html>
+        <html><body>
+          <header>
+            <button data-testid="login-button" type="button" style="width:90px;height:32px;">Log in</button>
+          </header>
+          <h1>Plugins</h1>
+        </body></html>
+        """
+        try await loadHTML(chatGPTLoggedOutHTML, baseURL: URL(string: "https://chatgpt.com/plugins")!, in: session.webView)
+        #expect(await session.detectMCPSignInRequired(provider: .chatgpt))
+        #expect(await session.runMCPAutoConnect(provider: .chatgpt, mcpURL: mcpURL, timeoutMilliseconds: 1_500) == .signInRequired)
+
+        // 4. Gemini signed-out page with ServiceLogin link returns signInRequired.
+        let geminiLoggedOutHTML = """
+        <!doctype html>
+        <html><body>
+          <a href="https://accounts.google.com/ServiceLogin?continue=https://gemini.google.com" style="display:inline-block;width:90px;height:32px;">Sign in</a>
+        </body></html>
+        """
+        try await loadHTML(geminiLoggedOutHTML, baseURL: URL(string: "https://gemini.google.com/customize/connectors")!, in: session.webView)
+        #expect(await session.detectMCPSignInRequired(provider: .gemini))
+
+        // 5. Authenticated Claude page mentioning "Sign-in method" / "No sign-in" / "Log out" must NOT false-positive.
+        let claudeAuthedHTML = """
+        <!doctype html>
+        <html><body>
+          <button data-testid="list-add" aria-label="Add" type="button" style="width:32px;height:32px;">+</button>
+          <button type="button" style="width:90px;height:32px;">Sign out</button>
+          <div role="dialog" style="width:360px;height:200px;">
+            <div>Sign-in method</div>
+            <button type="button" style="width:180px;height:32px;">No sign-in Detected</button>
+          </div>
+        </body></html>
+        """
+        try await loadHTML(claudeAuthedHTML, baseURL: URL(string: "https://claude.ai/plugins/yours")!, in: session.webView)
+        #expect(!(await session.detectMCPSignInRequired(provider: .claude)))
+    }
+
     private func loadHTML(_ html: String, baseURL: URL, in webView: WKWebView) async throws {
         let watcher = MCPTestNavigationWatcher()
         let previousDelegate = webView.navigationDelegate

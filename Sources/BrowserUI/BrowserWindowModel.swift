@@ -74,6 +74,11 @@ public final class BrowserTab: Identifiable {
         )
     }
 
+    // Settings is a native view. It never allocates a web engine to unload.
+    var showsEvictionIndicator: Bool {
+        !isSettings && lifecycleState == .evicted
+    }
+
     public var displayTitle: String {
         let newTabTitle = BrowserLocalization.string("new_tab")
         if !title.isEmpty && title != newTabTitle { return title }

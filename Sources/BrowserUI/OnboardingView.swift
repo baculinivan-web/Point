@@ -51,16 +51,20 @@ private enum OnboardingPage: Int, CaseIterable, Identifiable {
     case search
     case folders
     case defaultBrowser
+    case sideApp
+    case mcp
 
     var id: Int { rawValue }
 
-    var title: String {
+    func title(serviceName: String) -> String {
         switch self {
         case .welcome: BrowserLocalization.string("onboarding_welcome_title")
         case .split: BrowserLocalization.string("onboarding_split_title")
         case .search: BrowserLocalization.string("onboarding_search_title")
         case .folders: BrowserLocalization.string("onboarding_folders_title")
         case .defaultBrowser: BrowserLocalization.string("onboarding_default_title")
+        case .sideApp: BrowserLocalization.string("onboarding_side_app_title")
+        case .mcp: BrowserLocalization.string("onboarding_mcp_title", serviceName)
         }
     }
 
@@ -71,6 +75,8 @@ private enum OnboardingPage: Int, CaseIterable, Identifiable {
         case .search: BrowserLocalization.string("onboarding_search_detail")
         case .folders: BrowserLocalization.string("onboarding_folders_detail")
         case .defaultBrowser: BrowserLocalization.string("default_browser_detail")
+        case .sideApp: BrowserLocalization.string("onboarding_side_app_detail")
+        case .mcp: BrowserLocalization.string("onboarding_mcp_detail")
         }
     }
 
@@ -84,6 +90,10 @@ private enum OnboardingPage: Int, CaseIterable, Identifiable {
             [Color(red: 1.00, green: 0.48, blue: 0.35), Color(red: 0.96, green: 0.24, blue: 0.55)]
         case .folders:
             [Color(red: 0.07, green: 0.72, blue: 0.51), Color(red: 0.05, green: 0.58, blue: 0.65)]
+        case .sideApp:
+            [Color(red: 0.14, green: 0.27, blue: 0.63), Color(red: 0.38, green: 0.23, blue: 0.69)]
+        case .mcp:
+            [Color(red: 0.02, green: 0.47, blue: 0.52), Color(red: 0.08, green: 0.29, blue: 0.62)]
         case .defaultBrowser:
             [Color(red: 0.13, green: 0.13, blue: 0.15), Color(red: 0.05, green: 0.05, blue: 0.06)]
         }
@@ -91,7 +101,24 @@ private enum OnboardingPage: Int, CaseIterable, Identifiable {
 }
 
 struct OnboardingOverlay: View {
+    let model: BrowserWindowModel
     let onFinish: () -> Void
+
+    @State private var selectedPreset: SideAppPreset?
+
+    init(model: BrowserWindowModel, onFinish: @escaping () -> Void) {
+        self.model = model
+        self.onFinish = onFinish
+        _selectedPreset = State(initialValue: SideAppPreset.catalog.first { $0.matches(model.sideApp.url) })
+    }
+
+    private var offersMCP: Bool {
+        !model.isPrivate && selectedPreset?.supportsPointMCP == true
+    }
+
+    private var pageCount: Int {
+        OnboardingPage.allCases.count - (page == .sideApp && !offersMCP ? 1 : 0)
+    }
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var page: OnboardingPage = .welcome
@@ -137,7 +164,7 @@ struct OnboardingOverlay: View {
         .accessibilityLabel(BrowserLocalization.string(
             "onboarding_step_position",
             page.rawValue + 1,
-            OnboardingPage.allCases.count
+            pageCount
         ))
     }
 
@@ -149,7 +176,8 @@ struct OnboardingOverlay: View {
                 endPoint: .bottomTrailing
             )
 
-            OnboardingArtwork(page: page)
+            OnboardingArtwork(page: page, selectedPreset: $selectedPreset)
+                .accessibilityHidden(page != .sideApp)
                 .id(page)
                 .transition(artworkTransition)
         }
@@ -163,18 +191,17 @@ struct OnboardingOverlay: View {
             )
         )
         .overlay(alignment: .topTrailing) {
-            if page != .defaultBrowser {
+            if page != .defaultBrowser && page != .sideApp && page != .mcp {
                 Button(BrowserLocalization.string("onboarding_skip"), action: finish)
                     .buttonStyle(OnboardingGhostButtonStyle())
                     .padding(14)
             }
         }
-        .accessibilityHidden(true)
     }
 
     private var copy: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(page.title)
+            Text(page.title(serviceName: selectedPreset?.title ?? model.sideApp.displayTitle))
                 .font(.system(size: 26, weight: .semibold))
                 .tracking(-0.5)
                 .fixedSize(horizontal: false, vertical: true)
@@ -219,7 +246,7 @@ struct OnboardingOverlay: View {
     private var footer: some View {
         HStack(spacing: 10) {
             OnboardingPageDots(
-                count: OnboardingPage.allCases.count,
+                count: pageCount,
                 index: page.rawValue
             )
 
@@ -231,26 +258,41 @@ struct OnboardingOverlay: View {
             }
 
             if page == .defaultBrowser, !isDefaultBrowser {
+                Button(BrowserLocalization.string("onboarding_not_now"), action: advance)
+                    .buttonStyle(OnboardingSecondaryButtonStyle())
+            } else if page == .sideApp || page == .mcp {
                 Button(BrowserLocalization.string("onboarding_not_now"), action: finish)
                     .buttonStyle(OnboardingSecondaryButtonStyle())
             }
 
-            Button(primaryTitle, action: performPrimaryAction)
+            if page == .mcp {
+                // Connecting grants access to browser content. Require an explicit click.
+                Button(BrowserLocalization.string("onboarding_mcp_connect")) {
+                    guard offersMCP, selectedPreset?.aiProvider == model.sideApp.configuredAIProvider else { return }
+                    finish()
+                    PointMCPService.shared.connectToSelectedAI(in: model)
+                }
                 .buttonStyle(OnboardingPrimaryButtonStyle())
-                .keyboardShortcut(.defaultAction)
-                .disabled(isUpdatingDefaultBrowser)
+                .disabled(PointMCPService.shared.isAutoConnecting)
+            } else {
+                Button(primaryTitle, action: performPrimaryAction)
+                    .buttonStyle(OnboardingPrimaryButtonStyle())
+                    .keyboardShortcut(.defaultAction)
+                    .disabled(isUpdatingDefaultBrowser || (page == .sideApp && selectedPreset == nil))
+            }
         }
         .padding(.horizontal, 30)
         .padding(.bottom, 26)
     }
 
     private var primaryTitle: String {
-        guard page == .defaultBrowser else {
-            return BrowserLocalization.string("onboarding_continue")
+        if page == .defaultBrowser && !isDefaultBrowser {
+            return BrowserLocalization.string("make_default_browser")
         }
-        return isDefaultBrowser
-            ? BrowserLocalization.string("onboarding_start_browsing")
-            : BrowserLocalization.string("make_default_browser")
+        if page == .sideApp, let selectedPreset {
+            return BrowserLocalization.string("onboarding_use_service", selectedPreset.title)
+        }
+        return BrowserLocalization.string("onboarding_continue")
     }
 
     private var artworkTransition: AnyTransition {
@@ -263,15 +305,17 @@ struct OnboardingOverlay: View {
     }
 
     private func performPrimaryAction() {
-        guard page == .defaultBrowser else {
+        if page == .defaultBrowser && !isDefaultBrowser {
+            makeDefaultBrowser()
+        } else if page == .sideApp {
+            guard let selectedPreset else { return }
+            if !selectedPreset.matches(model.sideApp.url) {
+                model.selectSideAppPreset(selectedPreset)
+            }
+            if offersMCP { advance() } else { finish() }
+        } else {
             advance()
-            return
         }
-        guard !isDefaultBrowser else {
-            finish()
-            return
-        }
-        makeDefaultBrowser()
     }
 
     private func advance() {
@@ -310,7 +354,9 @@ struct OnboardingOverlay: View {
             isDefaultBrowser = DefaultBrowserService.isDefaultBrowser()
             if let error {
                 defaultBrowserError = error.localizedDescription
-            } else if !isDefaultBrowser {
+            } else if isDefaultBrowser {
+                if page == .defaultBrowser { advance() }
+            } else {
                 defaultBrowserError = BrowserLocalization.string(
                     "check_default_browser_settings"
                 )
@@ -389,6 +435,7 @@ private struct OnboardingGhostButtonStyle: ButtonStyle {
 
 private struct OnboardingArtwork: View {
     let page: OnboardingPage
+    @Binding var selectedPreset: SideAppPreset?
 
     var body: some View {
         switch page {
@@ -397,6 +444,9 @@ private struct OnboardingArtwork: View {
         case .search: SearchArtwork()
         case .folders: FoldersArtwork()
         case .defaultBrowser: DefaultBrowserArtwork()
+        case .sideApp: OnboardingServicePicker(selection: $selectedPreset)
+        case .mcp:
+            if let selectedPreset { OnboardingMCPArtwork(preset: selectedPreset) }
         }
     }
 }

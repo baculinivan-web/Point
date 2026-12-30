@@ -664,6 +664,22 @@ public final class WebEngineSession: NSObject {
         return !webView.isLoading && webView.url != nil
     }
 
+    /// Checks whether the currently loaded Side App page requires signing in before configuring MCP.
+    public func detectMCPSignInRequired(provider: SideAppAIProvider) async -> Bool {
+        if let currentURL = webView.url, PointMCPAutoConnectAdapter.isAuthURL(currentURL, for: provider) {
+            return true
+        }
+        let config = PointMCPAutoConnectAdapter.config(for: provider)
+        let raw = try? await webView.callAsyncJavaScript(
+            PointMCPAutoConnectAdapter.signInCheckScript,
+            arguments: ["config": config.jsDictionary],
+            in: nil,
+            contentWorld: .page
+        )
+        guard let dict = raw as? [String: Any] else { return false }
+        return (dict["signInRequired"] as? Bool) ?? false
+    }
+
     /// Runs the provider's one-click Remote MCP auto-connect adapter inside the current web page.
     public func runMCPAutoConnect(
         provider: SideAppAIProvider,
