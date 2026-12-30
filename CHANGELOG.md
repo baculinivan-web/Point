@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.5.6 — Settings Redesign, Side App Icons, MCP Sign-In Gate, and ChatGPT Payload Fix
+
+- Redesigned **Settings**, **Extensions**, **Side App**, and **Default Browser** sections with unified native cards, search, and updated English/Russian localizations.
+- Added bundled service icons for all 7 Side App presets (ChatGPT, Claude, Gemini, Linear, Notion, Telegram, Google Translate) with attribution in `docs/side-app-icons.md`, and fixed bundle localization compilation in `scripts/build-app.sh`.
+- Added Side App service selection and an optional Remote MCP setup step to onboarding for supported providers (ChatGPT, Gemini, Claude).
+- Added an **MCP sign-in gate** before connecting: detects unauthenticated URLs and sign-in pages without false positives on authenticated pages, waits with a top banner inside the Side App pane so the provider's login button stays uncovered, and automatically continues connecting once signed in.
+- Fixed empty `{}` `read_tab_content` responses in ChatGPT by renaming the JSON payload key from `content` to `page_text`, sanitizing unpaired UTF-16 surrogates in both JS extraction and Swift JSON serialization, returning explicit `isError` replies on serialization failure, and adding lightweight `OSLog` diagnostics (`Browser` / `mcp`).
+- Fixed omnibox z-order so the search overlay and dismiss backdrop always render above an open Side App panel.
+- Updated the bundle version to `0.5.6` (`56`).
+
 ## 0.5.5 — Side Apps and Remote MCP AI Integration
 
 - Added a configurable full-bleed **Side App** pane toggled via the sidebar header, top tab bar button, or `⌥⌘A`, with all configuration managed cleanly in Settings → Side App (presets for ChatGPT, Gemini, Claude, Telegram, Notion, Google Translate, Linear, or any custom URL).
