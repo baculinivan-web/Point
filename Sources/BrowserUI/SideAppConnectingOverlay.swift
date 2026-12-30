@@ -285,7 +285,7 @@ struct SideAppConnectingOverlayView: View {
     var body: some View {
         ZStack {
             Rectangle()
-                .fill(.ultraThinMaterial)
+                .fill(BrowserMaterial(.ultraThinMaterial))
                 .allowsHitTesting(false)
 
             SideAppMetalAuraView(

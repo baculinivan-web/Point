@@ -29,6 +29,8 @@ public enum BrowserSettingsSection: String, CaseIterable, Identifiable {
 
 public struct BrowserSettingsView: View {
     @Bindable private var model: BrowserWindowModel
+    @AppStorage(BrowserTheme.defaultsKey) private var storedTheme = BrowserTheme.Mode.glass.rawValue
+    @AppStorage(BrowserTheme.solidColorDefaultsKey) private var solidColor = BrowserTheme.unsetColor
     @AppStorage(BrowserMemoryLimitSettings.defaultsKey)
     private var memoryLimitFraction = BrowserMemoryLimitSettings.defaultFraction
     @AppStorage(BrowserTabSleepSettings.modeDefaultsKey)
@@ -58,6 +60,10 @@ public struct BrowserSettingsView: View {
 
     private var isSearching: Bool {
         !search.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    private var theme: BrowserTheme {
+        BrowserTheme(storedMode: storedTheme, storedColor: solidColor)
     }
 
     public var body: some View {
@@ -104,7 +110,7 @@ public struct BrowserSettingsView: View {
         }
         .toggleStyle(.switch)
         .textFieldStyle(.roundedBorder)
-        .background(Color(nsColor: .windowBackgroundColor))
+        .background(Color(nsColor: theme.usesGlass ? .windowBackgroundColor : theme.windowBackground))
         .onChange(of: selection) { search = "" }
         .onExitCommand {
             if !search.isEmpty { search = "" }
@@ -175,7 +181,7 @@ public struct BrowserSettingsView: View {
                     .font(.system(size: 12, weight: .semibold))
                     .frame(width: 24, height: 24)
             }
-            .buttonStyle(.glass)
+            .browserGlassButtonStyle()
             .buttonBorderShape(.circle)
             .help(BrowserLocalization.string("close"))
             .accessibilityLabel(BrowserLocalization.string("close"))
@@ -297,6 +303,31 @@ public struct BrowserSettingsView: View {
 
     @ViewBuilder
     private func appearanceSettings(_ topics: Set<SettingsTopic>) -> some View {
+        if topics.contains(.theme) {
+            SettingsCard("browser_theme") {
+                Picker(BrowserLocalization.string("browser_theme"), selection: themeMode) {
+                    ForEach(BrowserTheme.Mode.allCases) { mode in
+                        Text(mode.title).tag(mode)
+                    }
+                }
+                .labelsHidden()
+                .pickerStyle(.segmented)
+
+                if theme.mode == .solid {
+                    Divider()
+                    ColorPicker(
+                        BrowserLocalization.string("browser_theme_color"),
+                        selection: solidColorSelection,
+                        supportsOpacity: false
+                    )
+                    HStack(spacing: 8) {
+                        solidColorPreset("browser_theme_white", color: BrowserTheme.white)
+                        solidColorPreset("browser_theme_black", color: BrowserTheme.black)
+                    }
+                    .controlSize(.small)
+                }
+            }
+        }
         if topics.contains(.tabs) {
             SettingsCard("tab_bar_section") {
                 TabBarLayoutPicker(model: model)
@@ -304,11 +335,12 @@ public struct BrowserSettingsView: View {
             }
         }
         if topics.contains(.frame) {
+            let frameTitle = BrowserLocalization.string(theme.usesGlass ? "glass_window_frame" : "flat_window_frame")
+            let frameDetail = BrowserLocalization.string(theme.usesGlass ? "glass_window_frame_detail" : "flat_window_frame_detail")
             SettingsCard {
                 SettingsRow(symbol: "macwindow", tint: .cyan,
-                            title: BrowserLocalization.string("glass_window_frame"),
-                            detail: BrowserLocalization.string("glass_window_frame_detail")) {
-                    Toggle(BrowserLocalization.string("glass_window_frame"), isOn: Binding(
+                            title: frameTitle, detail: frameDetail) {
+                    Toggle(frameTitle, isOn: Binding(
                         get: { model.showsGlassWindowFrame },
                         set: { model.setShowsGlassWindowFrame($0) }
                     )).labelsHidden()
@@ -326,10 +358,49 @@ public struct BrowserSettingsView: View {
         }
         if topics.contains(.backdrop) {
             SettingsCard("fullscreen_panels") {
-                FullScreenPanelBackdropPicker()
-                SettingsDetail(BrowserLocalization.string("fullscreen_panels_detail"))
+                if theme.usesGlass {
+                    FullScreenPanelBackdropPicker()
+                    SettingsDetail(BrowserLocalization.string("fullscreen_panels_detail"))
+                } else {
+                    SettingsDetail(BrowserLocalization.string("fullscreen_panels_glass_only"))
+                }
             }
         }
+    }
+
+    private var themeMode: Binding<BrowserTheme.Mode> {
+        Binding(
+            get: { theme.mode },
+            set: { mode in
+                solidColor = theme.solidColor
+                storedTheme = mode.rawValue
+            }
+        )
+    }
+
+    private var solidColorSelection: Binding<Color> {
+        Binding(
+            get: { Color(nsColor: theme.solidBackground) },
+            set: { color in
+                if let rgb = BrowserTheme.storedColor(color) {
+                    solidColor = rgb
+                }
+            }
+        )
+    }
+
+    private func solidColorPreset(_ title: String, color: Int) -> some View {
+        let selected = theme.solidColor == color
+        return Button {
+            solidColor = color
+        } label: {
+            Label(
+                BrowserLocalization.string(title),
+                systemImage: selected ? "checkmark.circle.fill" : "circle"
+            )
+        }
+        .buttonStyle(.bordered)
+        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
     private var tabBarLayoutDetail: String {

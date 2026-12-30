@@ -38,6 +38,8 @@ public struct BrowserWindowView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.scenePhase) private var scenePhase
+    @AppStorage(BrowserTheme.defaultsKey) private var storedTheme = BrowserTheme.Mode.glass.rawValue
+    @AppStorage(BrowserTheme.solidColorDefaultsKey) private var solidColor = BrowserTheme.unsetColor
     @AppStorage(SidebarLayout.defaultsKey) private var storedSidebarWidth =
         SidebarLayout.defaultWidth
     @State private var liveSidebarWidth: Double?
@@ -72,6 +74,7 @@ public struct BrowserWindowView: View {
     }
 
     public var body: some View {
+        let theme = BrowserTheme(storedMode: storedTheme, storedColor: solidColor)
         ZStack(alignment: .topLeading) {
             if model.showsGlassWindowFrame || model.isGlassWindowFrameActive {
                 Color.clear
@@ -399,6 +402,7 @@ public struct BrowserWindowView: View {
                 horizontalTabBarStyle: model.horizontalTabBarStyle,
                 isFloatingChrome: isFloatingChrome,
                 isPrivate: model.isPrivate,
+                theme: theme,
                 isFullScreen: $isFullScreen,
                 hostWindow: $hostWindow
             )
@@ -411,6 +415,8 @@ public struct BrowserWindowView: View {
                     && !isUpdateDetailsPresented
             )
         }
+        .environment(\.browserTheme, theme)
+        .preferredColorScheme(theme.colorScheme)
         .focusedSceneValue(\.browserWindowModel, model)
         .animation(
             reduceMotion ? nil : .timingCurve(0.22, 1.0, 0.36, 1.0, duration: 0.28),
@@ -720,7 +726,7 @@ private struct BookmarkFlightView: View {
     var body: some View {
         ZStack {
             Circle()
-                .fill(.regularMaterial)
+                .fill(BrowserMaterial(.regularMaterial))
             Circle()
                 .stroke(Color.accentColor.opacity(0.38), lineWidth: 1)
 
@@ -947,7 +953,7 @@ private struct CopyToast: View {
             .font(.callout.weight(.semibold))
             .padding(.horizontal, 14)
             .frame(height: 38)
-            .background(.regularMaterial, in: Capsule())
+            .background(BrowserMaterial(.regularMaterial), in: Capsule())
             .overlay {
                 Capsule()
                     .stroke(.primary.opacity(0.08), lineWidth: 1)
@@ -1003,7 +1009,6 @@ private struct DownloadProgressBubble: View {
     let onOpenDownloads: () -> Void
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @State private var rotates = false
 
     var body: some View {
@@ -1034,21 +1039,11 @@ private struct DownloadProgressBubble: View {
         }
     }
 
-    @ViewBuilder
     private var glassCore: some View {
-        let core = Circle()
+        Circle()
             .fill(.clear)
             .frame(width: 40, height: 40)
-
-        if reduceTransparency {
-            core
-                .background(Color(nsColor: .windowBackgroundColor), in: Circle())
-                .overlay(Circle().stroke(.separator, lineWidth: 1))
-        } else if #available(macOS 26, *) {
-            core.glassEffect(.regular.interactive(), in: .circle)
-        } else {
-            core.background(.ultraThinMaterial, in: Circle())
-        }
+            .browserGlassCircle()
     }
 
     @ViewBuilder
@@ -1462,8 +1457,6 @@ private struct PreviewGlassButton: View {
     let help: String
     let action: () -> Void
 
-    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
-
     var body: some View {
         Button(action: action) {
             Image(systemName: symbol)
@@ -1474,21 +1467,7 @@ private struct PreviewGlassButton: View {
         .buttonStyle(.plain)
         .help(help)
         .accessibilityLabel(help)
-        .previewGlassBubble(reduceTransparency: reduceTransparency)
-    }
-}
-
-private extension View {
-    @ViewBuilder
-    func previewGlassBubble(reduceTransparency: Bool) -> some View {
-        if reduceTransparency {
-            background(Color(nsColor: .windowBackgroundColor), in: Circle())
-                .overlay(Circle().stroke(.separator, lineWidth: 1))
-        } else if #available(macOS 26, *) {
-            glassEffect(.regular.interactive(), in: .circle)
-        } else {
-            background(.ultraThinMaterial, in: Circle())
-        }
+        .browserGlassCircle()
     }
 }
 
@@ -1589,6 +1568,7 @@ private struct WindowAccessor: NSViewRepresentable {
     let horizontalTabBarStyle: HorizontalTabBarStyle
     let isFloatingChrome: Bool
     let isPrivate: Bool
+    let theme: BrowserTheme
     @Binding var isFullScreen: Bool
     @Binding var hostWindow: NSWindow?
 
@@ -1601,6 +1581,7 @@ private struct WindowAccessor: NSViewRepresentable {
         var horizontalTabBarStyle: HorizontalTabBarStyle = .standard
         var isFloatingChrome = false
         var isPrivate = false
+        var theme = BrowserTheme.glass
         var onFullScreenChange: (@MainActor (Bool) -> Void)?
         var lastReportedFullScreen: Bool?
         private var baseTitlebarHeight: CGFloat?
@@ -1625,6 +1606,7 @@ private struct WindowAccessor: NSViewRepresentable {
             horizontalTabBarStyle: HorizontalTabBarStyle,
             isFloatingChrome: Bool,
             isPrivate: Bool,
+            theme: BrowserTheme,
             onFullScreenChange: @escaping @MainActor (Bool) -> Void
         ) {
             guard let window else { return }
@@ -1635,11 +1617,13 @@ private struct WindowAccessor: NSViewRepresentable {
                 || lastAppliedHorizontalStyle != horizontalTabBarStyle
                 || lastAppliedIsFloatingChrome != isFloatingChrome
                 || lastAppliedIsPrivate != isPrivate
+                || self.theme != theme
             self.showsTrafficLights = showsTrafficLights
             self.tabBarLayout = tabBarLayout
             self.horizontalTabBarStyle = horizontalTabBarStyle
             self.isFloatingChrome = isFloatingChrome
             self.isPrivate = isPrivate
+            self.theme = theme
             self.onFullScreenChange = onFullScreenChange
 
             if windowChanged {
@@ -1745,10 +1729,8 @@ private struct WindowAccessor: NSViewRepresentable {
             window.titleVisibility = .hidden
             window.titlebarAppearsTransparent = true
             window.styleMask.insert(.fullSizeContentView)
-            // Glass surfaces sample what is behind the window, so the desktop
-            // shows through the chat panel and the sidebar's floating edges.
-            window.isOpaque = false
-            window.backgroundColor = .clear
+            window.isOpaque = !theme.usesGlass
+            window.backgroundColor = theme.windowBackground
             window.minSize = NSSize(width: 760, height: 520)
             window.title = isPrivate
                 ? BrowserLocalization.string("private_window_title")
@@ -1921,6 +1903,7 @@ private struct WindowAccessor: NSViewRepresentable {
                 horizontalTabBarStyle: horizontalTabBarStyle,
                 isFloatingChrome: isFloatingChrome,
                 isPrivate: isPrivate,
+                theme: theme,
                 onFullScreenChange: { isFullScreen = $0 }
             )
             if hostWindow !== view.window {
@@ -1943,6 +1926,7 @@ private struct WindowAccessor: NSViewRepresentable {
                     horizontalTabBarStyle: horizontalTabBarStyle,
                     isFloatingChrome: isFloatingChrome,
                     isPrivate: isPrivate,
+                    theme: theme,
                     onFullScreenChange: { isFullScreen = $0 }
                 )
                 if hostWindow !== nsView.window {
@@ -1957,6 +1941,7 @@ private struct WindowAccessor: NSViewRepresentable {
                 horizontalTabBarStyle: horizontalTabBarStyle,
                 isFloatingChrome: isFloatingChrome,
                 isPrivate: isPrivate,
+                theme: theme,
                 onFullScreenChange: { isFullScreen = $0 }
             )
         }

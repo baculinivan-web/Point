@@ -673,7 +673,7 @@ struct SpaceEditor: View {
             }
 
             Button(BrowserLocalization.string("done"), action: onDone)
-                .buttonStyle(.glassProminent)
+                .browserGlassButtonStyle(prominent: true)
                 .frame(maxWidth: .infinity, alignment: .trailing)
         }
         .padding(14)
@@ -691,9 +691,9 @@ struct SpaceEditor: View {
         .help(option.title)
 
         if space.symbolName == option.symbolName {
-            button.buttonStyle(.glassProminent)
+            button.browserGlassButtonStyle(prominent: true)
         } else {
-            button.buttonStyle(.glass)
+            button.browserGlassButtonStyle()
         }
     }
 }
@@ -2249,7 +2249,7 @@ private struct FloatingPinnedTabCard: View {
                     .font(.caption2.bold().monospacedDigit())
                     .padding(.horizontal, 5)
                     .frame(height: 17)
-                    .background(.regularMaterial, in: Capsule())
+                    .background(BrowserMaterial(.regularMaterial), in: Capsule())
                     .padding(5)
             }
         }
@@ -2266,7 +2266,7 @@ private struct FolderDragPreview: View {
             .padding(.horizontal, 11)
             .frame(height: 38)
             .frame(maxWidth: 220)
-            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .background(BrowserMaterial(.regularMaterial), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
             .shadow(color: .black.opacity(0.18), radius: 12, y: 5)
     }
 }

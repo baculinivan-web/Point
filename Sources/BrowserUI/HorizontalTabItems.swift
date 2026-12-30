@@ -79,7 +79,7 @@ struct HorizontalPinnedTabItem: View {
                     .font(.system(size: 7, weight: .bold))
                     .foregroundStyle(playback.isPlaying ? Color.accentColor : .secondary)
                     .frame(width: 14, height: 14)
-                    .background(.regularMaterial, in: Circle())
+                    .background(BrowserMaterial(.regularMaterial), in: Circle())
                     .overlay {
                         Circle().strokeBorder(.primary.opacity(0.12), lineWidth: 0.5)
                     }

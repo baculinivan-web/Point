@@ -1,10 +1,34 @@
 import BrowserCore
 import Foundation
+import SwiftUI
 import Testing
 @testable import BrowserUI
 
 @Suite("Settings")
 struct BrowserSettingsTests {
+    @Test
+    func previousWhiteAndBlackThemesResolveToSolid() {
+        let white = BrowserTheme(storedMode: "white")
+        let black = BrowserTheme(storedMode: "black")
+        #expect(white.mode == .solid)
+        #expect(white.solidColor == BrowserTheme.white)
+        #expect(white.colorScheme == .light)
+        #expect(black.mode == .solid)
+        #expect(black.solidColor == BrowserTheme.black)
+        #expect(black.colorScheme == .dark)
+    }
+
+    @Test
+    func solidColorRoundTripsAndSelectsContrastingAppearance() {
+        let dark = BrowserTheme(storedMode: "solid", storedColor: 0x224466)
+        let light = BrowserTheme(storedMode: "solid", storedColor: 0xF8CB80)
+        #expect(BrowserTheme.storedColor(Color(nsColor: dark.solidBackground)) == 0x224466)
+        #expect(BrowserTheme.storedColor(Color(nsColor: light.solidBackground)) == 0xF8CB80)
+        #expect(dark.colorScheme == .dark)
+        #expect(light.colorScheme == .light)
+        #expect(BrowserTheme(storedMode: "glass", storedColor: 0x224466).colorScheme == nil)
+    }
+
     @Test @MainActor
     func settingsTabNeverLooksUnloaded() {
         let tab = BrowserTab(snapshot: PersistedTab(

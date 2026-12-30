@@ -90,6 +90,7 @@ enum FullScreenPanelBackdrop: String, CaseIterable, Identifiable {
 /// window for the system material to sample.
 struct FullScreenPanelBackdropView: View {
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.browserTheme) private var theme
     @AppStorage(FullScreenPanelBackdrop.defaultsKey)
     private var backdropRawValue = FullScreenPanelBackdrop.neutral.rawValue
     @AppStorage(FullScreenPanelBackdrop.customStartColorKey)
@@ -98,13 +99,15 @@ struct FullScreenPanelBackdropView: View {
     private var customEndHex = "#25B8B0"
 
     var body: some View {
-        backdrop.gradient(
-            startColor: Color(panelGradientHex: customStartHex),
-            endColor: Color(panelGradientHex: customEndHex),
-            colorScheme: colorScheme
-        )
-        .allowsHitTesting(false)
-        .accessibilityHidden(true)
+        if theme.usesGlass {
+            backdrop.gradient(
+                startColor: Color(panelGradientHex: customStartHex),
+                endColor: Color(panelGradientHex: customEndHex),
+                colorScheme: colorScheme
+            )
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+        }
     }
 
     private var backdrop: FullScreenPanelBackdrop {

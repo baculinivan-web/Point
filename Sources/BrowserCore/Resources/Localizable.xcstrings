@@ -1,6 +1,15 @@
 {
   "sourceLanguage": "ru",
   "strings": {
+    "browser_theme": {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Theme"}}, "ru": {"stringUnit": {"state": "translated", "value": "Тема"}}}},
+    "browser_theme_glass": {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Glass"}}, "ru": {"stringUnit": {"state": "translated", "value": "Стекло"}}}},
+    "browser_theme_solid": {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Solid"}}, "ru": {"stringUnit": {"state": "translated", "value": "Solid"}}}},
+    "browser_theme_color": {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Color"}}, "ru": {"stringUnit": {"state": "translated", "value": "Цвет"}}}},
+    "browser_theme_white": {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "White"}}, "ru": {"stringUnit": {"state": "translated", "value": "Белый"}}}},
+    "browser_theme_black": {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Black"}}, "ru": {"stringUnit": {"state": "translated", "value": "Чёрный"}}}},
+    "flat_window_frame": {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Window Frame"}}, "ru": {"stringUnit": {"state": "translated", "value": "Рамка окна"}}}},
+    "flat_window_frame_detail": {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Add a thin frame and round the corners of the page."}}, "ru": {"stringUnit": {"state": "translated", "value": "Тонкая рамка со скруглёнными углами вокруг страницы."}}}},
+    "fullscreen_panels_glass_only": {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Full-screen backdrops are available with the Glass theme."}}, "ru": {"stringUnit": {"state": "translated", "value": "Фон полноэкранных панелей можно настроить в теме «Стекло»."}}}},
     "settings_section_sideApp": {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Side App"}}, "ru": {"stringUnit": {"state": "translated", "value": "Side App"}}}},
     "side_app_settings_menu": {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Configure Side App…"}}, "ru": {"stringUnit": {"state": "translated", "value": "Настроить Side App…"}}}},
     "side_app_toggle_named_shortcut": {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Toggle %@ (⌥⌘A)"}}, "ru": {"stringUnit": {"state": "translated", "value": "Открыть или скрыть %@ (⌥⌘A)"}}}},
