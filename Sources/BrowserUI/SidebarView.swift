@@ -141,7 +141,7 @@ struct SidebarView: View {
                         .padding(.bottom, 5)
                     }
 
-                    ScrollView {
+                    ScrollView(showsIndicators: false) {
                         LazyVStack(alignment: .leading, spacing: 4) {
                             FolderTree(
                                 model: model,
@@ -1787,32 +1787,29 @@ private struct FolderRow: View {
     @State private var draftName = ""
     @FocusState private var isRenameFocused: Bool
     @State private var dropPlacement: SidebarDropPlacement?
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.controlActiveState) private var controlActiveState
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var showsChildren = false
     @State private var visibleChildCount = 0
+    @State private var isHovering = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 3) {
-            HStack(spacing: 7) {
-                Image(systemName: "chevron.right")
-                    .font(.system(size: 9, weight: .bold))
-                    .foregroundStyle(.tertiary)
-                    .rotationEffect(.degrees(folder.isExpanded ? 90 : 0))
-                    .frame(width: 13, height: 22)
-                    .animation(
-                        reduceMotion ? nil : .spring(response: 0.32, dampingFraction: 0.72),
-                        value: folder.isExpanded
-                    )
+        let surface = HorizontalTabSurfaceStyle(
+            colorScheme: colorScheme,
+            controlActiveState: controlActiveState,
+            isPrivate: model.isPrivate
+        )
+        let placement = reorderState.placement(for: .folder(folder.id)) ?? dropPlacement
+        let rowHeight: CGFloat = 36
 
-                Image(systemName: folder.symbolName)
-                    .font(.system(size: 15, weight: .medium))
-                    .symbolRenderingMode(.hierarchical)
-                    .foregroundStyle(Color.accentColor)
-                    .scaleEffect(folder.isExpanded ? 1.06 : 1)
-                    .animation(
-                        reduceMotion ? nil : .spring(response: 0.38, dampingFraction: 0.68),
-                        value: folder.isExpanded
-                    )
+        VStack(alignment: .leading, spacing: 3) {
+            HStack(spacing: 9) {
+                Image(systemName: "folder")
+                    .font(.system(size: 15))
+                    .symbolRenderingMode(.monochrome)
+                    .frame(width: 22, height: 22)
+                    .accessibilityHidden(true)
 
                 if !folder.isSplit, model.renamingFolderID == folder.id {
                     TextField(
@@ -1820,7 +1817,6 @@ private struct FolderRow: View {
                         text: $draftName
                     )
                         .textFieldStyle(.plain)
-                        .font(.callout.weight(.medium))
                         .focused($isRenameFocused)
                         .onSubmit { finishRenaming() }
                         .onExitCommand { cancelRenaming() }
@@ -1835,36 +1831,31 @@ private struct FolderRow: View {
                         }
                 } else {
                     Text(model.displayName(for: folder))
-                        .font(.callout.weight(.medium))
                         .lineLimit(1)
                 }
 
                 Spacer(minLength: 4)
-
-                Text("\(model.tabCount(in: folder.id))")
-                    .font(.caption2.monospacedDigit())
-                    .foregroundStyle(.tertiary)
-                    .padding(.horizontal, 6)
-                    .frame(height: 18)
-                    .background(.quaternary, in: Capsule())
-                    .contentTransition(.numericText())
             }
-            .padding(.horizontal, 7)
-            .frame(minHeight: 34)
+            .foregroundStyle(Color.primary.opacity(0.86))
+            .padding(.horizontal, 8)
+            .frame(minHeight: rowHeight)
             .background {
-                RoundedRectangle(cornerRadius: 9, style: .continuous)
-                    .fill(
-                        (reorderState.placement(for: .folder(folder.id)) ?? dropPlacement) == .inside
-                            ? Color.accentColor.opacity(0.16)
-                            : Color.primary.opacity(0.035)
-                    )
+                if placement == .inside {
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        .fill(Color.accentColor.opacity(0.16))
+                } else if isHovering {
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        .fill(surface.hoveredTabFill)
+                }
             }
             .overlay {
                 SidebarDropIndicator(
-                    placement: reorderState.placement(for: .folder(folder.id)) ?? dropPlacement,
-                    cornerRadius: 9
+                    placement: placement,
+                    cornerRadius: 10
                 )
             }
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.18), value: isHovering)
+            .onHover { isHovering = $0 }
             .opacity(reorderState.anchorFolder?.id == folder.id ? 0 : 1)
             .background {
                 SidebarItemLayoutReader(
@@ -1886,7 +1877,7 @@ private struct FolderRow: View {
                 delegate: FolderLiveDropDelegate(
                     model: model,
                     targetID: folder.id,
-                    targetHeight: 34,
+                    targetHeight: rowHeight,
                     placement: $dropPlacement
                 )
             )
@@ -1895,17 +1886,6 @@ private struct FolderRow: View {
                     Button(BrowserLocalization.string("rename")) {
                         beginRenaming()
                     }
-                    Menu(BrowserLocalization.string("folder_icon")) {
-                        ForEach(FolderSymbolOption.popular) { option in
-                            Button {
-                                model.setFolderSymbol(option.symbolName, for: folder.id)
-                            } label: {
-                                Label(option.title, systemImage: option.symbolName)
-                            }
-                        }
-                    }
-                }
-                if !folder.isSplit {
                     Button(BrowserLocalization.string("new_nested_folder")) {
                         model.createFolder(inside: folder.id)
                     }
@@ -1958,12 +1938,6 @@ private struct FolderRow: View {
                     depth: depth + 1,
                     visibleItemCount: visibleChildCount
                 )
-                    .overlay(alignment: .leading) {
-                        Rectangle()
-                            .fill(Color.primary.opacity(0.08))
-                            .frame(width: 1)
-                            .padding(.leading, 13)
-                    }
                     .transition(.opacity)
             }
         }
@@ -2284,10 +2258,10 @@ private struct FloatingPinnedTabCard: View {
 
 private struct FolderDragPreview: View {
     let title: String
-    let symbolName: String
 
     var body: some View {
-        Label(title, systemImage: symbolName)
+        Label(title, systemImage: "folder")
+            .foregroundStyle(Color.primary.opacity(0.86))
             .lineLimit(1)
             .padding(.horizontal, 11)
             .frame(height: 38)
@@ -2592,8 +2566,7 @@ private struct SidebarDragOverlayView: View {
                 case .folder:
                     if let folder = reorderState.anchorFolder {
                         FolderDragPreview(
-                            title: model.displayName(for: folder),
-                            symbolName: folder.symbolName
+                            title: model.displayName(for: folder)
                         )
                     }
                 }
