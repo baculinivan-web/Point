@@ -166,6 +166,8 @@ struct PointMCPServerTests {
         let readPayload = try decodeToolPayload(readReply.body)
         #expect(readPayload["tab_id"] as? String == activeTab.id.rawValue.uuidString)
         #expect(readPayload["status"] as? String == "unloaded")
+        #expect(readPayload["page_text"] as? String == "")
+        #expect(readPayload["content"] == nil)
         #expect((readPayload["title"] as? String)?.contains("A") == true)
         #expect((readPayload["title"] as? String)?.contains("B") == true)
     }

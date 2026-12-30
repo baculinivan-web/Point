@@ -1,6 +1,7 @@
 @preconcurrency import AppKit
 import BrowserCore
 import Foundation
+import OSLog
 import WebKit
 
 @MainActor
@@ -517,10 +518,17 @@ public final class WebEngineSession: NSObject {
           return typeof sliced.toWellFormed === 'function' ? sliced.toWellFormed() : sliced;
         })()
         """
-        guard let value = try? await webView.evaluateJavaScript(script) as? String else {
+        do {
+            let raw = try await webView.evaluateJavaScript(script)
+            guard let value = raw as? String else {
+                Self.mcpLogger.error("extractPageText non-string result type=\(String(describing: type(of: raw)), privacy: .public)")
+                return nil
+            }
+            return Self.sanitizingUTF16(value)
+        } catch {
+            Self.mcpLogger.error("extractPageText failed: \(error.localizedDescription, privacy: .public)")
             return nil
         }
-        return Self.sanitizingUTF16(value)
     }
 
     /// Captures the visible page as JPEG for the chat's screenshot tool.
@@ -546,11 +554,16 @@ public final class WebEngineSession: NSObject {
         }
     }
 
+    private static let mcpLogger = Logger(subsystem: "Browser", category: "mcp")
+
     /// Extracts cleaned readable page content and selection for Point MCP `read_tab_content`.
     public func extractReadablePageContent(maxLength: Int = 12_000) async -> SideAppPageContext? {
         guard let currentURL = webView.url,
               ["http", "https"].contains(currentURL.scheme?.lowercased() ?? "")
-        else { return nil }
+        else {
+            Self.mcpLogger.notice("extractReadablePageContent skipped non-http url=\(self.webView.url?.scheme ?? "nil", privacy: .public)")
+            return nil
+        }
         let limit = min(max(maxLength, 256), 40_000)
         let script = """
         const safeSlice = (value, max) => {
@@ -609,18 +622,24 @@ public final class WebEngineSession: NSObject {
         const meta = document.querySelector('meta[name="description"], meta[property="og:description"]')?.getAttribute('content')?.trim() || '';
         return { title: toSafeText((document.title || '').trim()), url: toSafeText(window.location.href || ''), selectedText, mainText, metaDescription: safeSlice(meta, 500) };
         """
-        let raw = try? await webView.callAsyncJavaScript(
-            script,
-            arguments: ["maxChars": limit],
-            in: nil,
-            contentWorld: .defaultClient
-        )
+        var raw: Any?
+        do {
+            raw = try await webView.callAsyncJavaScript(
+                script,
+                arguments: ["maxChars": limit],
+                in: nil,
+                contentWorld: .defaultClient
+            )
+        } catch {
+            Self.mcpLogger.error("extractReadablePageContent JS error host=\(currentURL.host ?? "", privacy: .public) err=\(error.localizedDescription, privacy: .public)")
+        }
         if let dict = raw as? [String: Any] {
             let resolvedURL = (dict["url"] as? String).flatMap(URL.init(string:)) ?? currentURL
             let rawTitle = (dict["title"] as? String).map(Self.sanitizingUTF16)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
             let selected = (dict["selectedText"] as? String).map(Self.sanitizingUTF16)?.trimmingCharacters(in: .whitespacesAndNewlines)
             let mainText = (dict["mainText"] as? String).map(Self.sanitizingUTF16)?.trimmingCharacters(in: .whitespacesAndNewlines)
             let meta = (dict["metaDescription"] as? String).map(Self.sanitizingUTF16)?.trimmingCharacters(in: .whitespacesAndNewlines)
+            Self.mcpLogger.notice("extractReadablePageContent ok host=\(currentURL.host ?? "", privacy: .public) titleLen=\(rawTitle.count, privacy: .public) mainLen=\(mainText?.count ?? 0, privacy: .public) selLen=\(selected?.count ?? 0, privacy: .public) metaLen=\(meta?.count ?? 0, privacy: .public)")
             return SideAppPageContext(
                 title: rawTitle.isEmpty ? Self.sanitizingUTF16(title) : rawTitle,
                 url: resolvedURL,
@@ -629,7 +648,9 @@ public final class WebEngineSession: NSObject {
                 metaDescription: meta?.isEmpty == true ? nil : meta
             )
         }
+        Self.mcpLogger.notice("extractReadablePageContent falling back host=\(currentURL.host ?? "", privacy: .public) rawType=\(raw.map { String(describing: type(of: $0)) } ?? "nil", privacy: .public)")
         let fallbackText = await extractPageText(limit: limit)
+        Self.mcpLogger.notice("extractReadablePageContent fallback len=\(fallbackText?.count ?? -1, privacy: .public)")
         return SideAppPageContext(
             title: Self.sanitizingUTF16(title),
             url: currentURL,

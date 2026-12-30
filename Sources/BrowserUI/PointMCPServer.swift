@@ -3,12 +3,14 @@ import BrowserCore
 import BrowserEngine
 import Foundation
 import Observation
+import OSLog
 
 /// Handles MCP Streamable HTTP JSON-RPC 2.0 requests against an active standard `BrowserWindowModel`.
 @MainActor
 public final class PointMCPServer {
     /// Incremented whenever a remote AI client completes an MCP `initialize`, `notifications/initialized`, or `tools/list` request.
     public private(set) var handshakeCount: Int = 0
+    private static let logger = Logger(subsystem: "Browser", category: "mcp")
 
     public init() {}
 
@@ -78,10 +80,15 @@ public final class PointMCPServer {
                 return errorReply(id: requestID, code: -32602, message: "Unknown MCP tool")
             }
             let arguments = params["arguments"] as? [String: Any] ?? [:]
+            let argKeys = arguments.keys.sorted().joined(separator: ",")
+            Self.logger.notice("tools/call name=\(rawName, privacy: .public) argKeys=[\(argKeys, privacy: .public)]")
             guard let model = windowProvider(), !model.isPrivate else {
+                Self.logger.error("tools/call rejected: no active standard window name=\(rawName, privacy: .public)")
                 return toolErrorReply(id: requestID, message: "No active standard Point browser window is available.")
             }
-            return await executeTool(toolName, arguments: arguments, id: requestID, in: model)
+            let reply = await executeTool(toolName, arguments: arguments, id: requestID, in: model)
+            Self.logger.notice("tools/call reply name=\(rawName, privacy: .public) status=\(reply.status, privacy: .public) bodyBytes=\(reply.body.utf8.count, privacy: .public) isEmptyObj=\(reply.body == "{}", privacy: .public)")
+            return reply
 
         default:
             return errorReply(id: requestID, code: -32601, message: "Method not found: \(method)")
@@ -161,26 +168,29 @@ public final class PointMCPServer {
                 targetTab = model.activeTab.flatMap { $0.isSettings ? nil : $0 }
             }
             guard let targetTab else {
+                Self.logger.error("read_tab_content tab not found")
                 return toolErrorReply(id: id, message: "Tab not found.")
             }
             let maxChars = min(max((arguments["max_chars"] as? Int) ?? 12_000, 256), 40_000)
             guard let engine = targetTab.engine else {
+                Self.logger.notice("read_tab_content unloaded tabID=\(targetTab.id.rawValue.uuidString, privacy: .public) urlHost=\(targetTab.url?.host ?? "", privacy: .public)")
                 return toolJSONReply(id: id, payload: [
                     "tab_id": targetTab.id.rawValue.uuidString,
                     "title": targetTab.displayTitle,
                     "url": targetTab.url?.absoluteString ?? "",
                     "status": "unloaded",
-                    "content": ""
+                    "page_text": ""
                 ])
             }
             let context = await engine.extractReadablePageContent(maxLength: maxChars)
+            Self.logger.notice("read_tab_content extracted tabID=\(targetTab.id.rawValue.uuidString, privacy: .public) hasContext=\(context != nil, privacy: .public) urlHost=\(context?.url.host ?? targetTab.url?.host ?? "", privacy: .public) titleLen=\(context?.title.count ?? 0, privacy: .public) mainLen=\(context?.mainText?.count ?? 0, privacy: .public) selLen=\(context?.selectedText?.count ?? 0, privacy: .public) metaLen=\(context?.metaDescription?.count ?? 0, privacy: .public) maxChars=\(maxChars, privacy: .public)")
             return toolJSONReply(id: id, payload: [
                 "tab_id": targetTab.id.rawValue.uuidString,
                 "title": context?.title ?? targetTab.displayTitle,
                 "url": context?.url.absoluteString ?? targetTab.url?.absoluteString ?? "",
                 "selected_text": context?.selectedText ?? "",
                 "meta_description": context?.metaDescription ?? "",
-                "content": context?.mainText ?? ""
+                "page_text": context?.mainText ?? ""
             ])
 
         default:
@@ -349,8 +359,10 @@ public final class PointMCPServer {
 
     private func toolJSONReply(id: Any?, payload: [String: Any]) -> PointMCPRelayReply {
         guard let prettyText = serializeJSON(payload) else {
+            Self.logger.error("toolJSONReply serializeJSON returned nil keys=\(payload.keys.sorted().joined(separator: ","), privacy: .public)")
             return toolErrorReply(id: id, message: "Failed to serialize tool response payload.")
         }
+        Self.logger.notice("toolJSONReply ok textBytes=\(prettyText.utf8.count, privacy: .public)")
         return successReply(id: id, result: [
             "content": [
                 ["type": "text", "text": prettyText]
@@ -387,11 +399,25 @@ public final class PointMCPServer {
     }
 
     private func serializeJSON(_ object: [String: Any]) -> String? {
-        guard let sanitized = Self.sanitizeJSONValue(object) as? [String: Any],
-              JSONSerialization.isValidJSONObject(sanitized),
-              let data = try? JSONSerialization.data(withJSONObject: sanitized, options: [.sortedKeys])
-        else { return nil }
-        return String(data: data, encoding: .utf8)
+        guard let sanitized = Self.sanitizeJSONValue(object) as? [String: Any] else {
+            Self.logger.error("serializeJSON sanitizeJSONValue returned non-dict")
+            return nil
+        }
+        guard JSONSerialization.isValidJSONObject(sanitized) else {
+            Self.logger.error("serializeJSON isValidJSONObject=false keys=\(sanitized.keys.sorted().joined(separator: ","), privacy: .public)")
+            return nil
+        }
+        do {
+            let data = try JSONSerialization.data(withJSONObject: sanitized, options: [.sortedKeys])
+            guard let string = String(data: data, encoding: .utf8) else {
+                Self.logger.error("serializeJSON UTF-8 decode failed bytes=\(data.count, privacy: .public)")
+                return nil
+            }
+            return string
+        } catch {
+            Self.logger.error("serializeJSON threw: \(error.localizedDescription, privacy: .public)")
+            return nil
+        }
     }
 
     private static func sanitizeJSONValue(_ value: Any) -> Any {
