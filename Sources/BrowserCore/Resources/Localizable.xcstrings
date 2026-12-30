@@ -5,7 +5,7 @@
     "side_app_settings_menu": {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Configure Side App…"}}, "ru": {"stringUnit": {"state": "translated", "value": "Настроить Side App…"}}}},
     "side_app_toggle_named_shortcut": {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Toggle %@ (⌥⌘A)"}}, "ru": {"stringUnit": {"state": "translated", "value": "Открыть или скрыть %@ (⌥⌘A)"}}}},
     "side_app_selected_section": {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Active Side App"}}, "ru": {"stringUnit": {"state": "translated", "value": "Выбранное приложение"}}}},
-    "side_app_single_hint": {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "The Side App opens cleanly edge-to-edge without extra controls. Choose a preset below or enter any website URL. Toggle with ⌥⌘A."}}, "ru": {"stringUnit": {"state": "translated", "value": "Side App открывается на всю высоту панели без лишних кнопок. Выберите один сервис ниже или укажите свой адрес. Быстрое переключение — ⌥⌘A."}}}},
+    "side_app_single_hint": {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Choose an app below or enter a website. Press ⌥⌘A to show or hide the panel."}}, "ru": {"stringUnit": {"state": "translated", "value": "Выберите приложение или укажите адрес сайта. Нажмите ⌥⌘A, чтобы открыть или скрыть панель."}}}},
     "side_app_apply_custom": {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Use This Website"}}, "ru": {"stringUnit": {"state": "translated", "value": "Выбрать этот сайт"}}}},
     "mcp_section_title": {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "AI Integration (Point MCP)"}}, "ru": {"stringUnit": {"state": "translated", "value": "Интеграция с ИИ (Point MCP)"}}}},
     "mcp_section_detail": {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Gives your Side App AI direct MCP access to Point tabs, page content, folders, and Spaces via a zero-telemetry WebSocket relay. Your private link is stored locally in Keychain."}}, "ru": {"stringUnit": {"state": "translated", "value": "Даёт выбранному в Side App ИИ доступ по протоколу MCP к вкладкам, тексту страниц, папкам и пространствам Point через stateless WebSocket-мост без телеметрии. Секретная ссылка хранится в связке ключей macOS."}}}},
@@ -49,6 +49,12 @@
     "mcp_overlay_url_ready_hint": {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Your MCP link is already copied — paste it with ⌘V."}}, "ru": {"stringUnit": {"state": "translated", "value": "MCP-ссылка уже скопирована — вставьте через ⌘V."}}}},
     "mcp_overlay_show_page": {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Open page"}}, "ru": {"stringUnit": {"state": "translated", "value": "Открыть страницу"}}}},
     "mcp_overlay_retry": {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Retry"}}, "ru": {"stringUnit": {"state": "translated", "value": "Повторить"}}}},
+    "mcp_autoconnect_signin_required": {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Sign in to %@ first to connect Point MCP"}}, "ru": {"stringUnit": {"state": "translated", "value": "Сначала войдите в %@, чтобы подключить Point MCP"}}}},
+    "mcp_overlay_signin_title": {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Sign in to %@ first"}}, "ru": {"stringUnit": {"state": "translated", "value": "Сначала войдите в %@"}}}},
+    "mcp_overlay_signin_detail": {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Sign in to your %@ account in the side panel, then Point will connect MCP automatically."}}, "ru": {"stringUnit": {"state": "translated", "value": "Войдите в свой аккаунт %@ в боковой панели — после этого Point подключит MCP автоматически."}}}},
+    "mcp_overlay_signin_button": {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Sign in to %@"}}, "ru": {"stringUnit": {"state": "translated", "value": "Войти в %@"}}}},
+    "mcp_signin_banner_waiting": {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Sign in to %@ to connect MCP…"}}, "ru": {"stringUnit": {"state": "translated", "value": "Войдите в %@ для подключения MCP…"}}}},
+    "mcp_signin_banner_connect": {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Connect"}}, "ru": {"stringUnit": {"state": "translated", "value": "Подключить"}}}},
     "side_apps_invalid_url": {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Enter a valid http or https website address."}}, "ru": {"stringUnit": {"state": "translated", "value": "Введите корректный адрес сайта (http или https)."}}}},
     "side_apps_add": {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Add Side App"}}, "ru": {"stringUnit": {"state": "translated", "value": "Добавить Side App"}}}},
     "side_apps_add_title": {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Add Side App"}}, "ru": {"stringUnit": {"state": "translated", "value": "Добавить Side App"}}}},
@@ -123,12 +129,12 @@
     "extensions_remove": {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Remove"}}, "ru": {"stringUnit": {"state": "translated", "value": "Удалить"}}}},
     "extensions_remove_title": {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Remove “%@”?"}}, "ru": {"stringUnit": {"state": "translated", "value": "Удалить «%@»?"}}}},
     "extensions_manage": {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Manage extensions…"}}, "ru": {"stringUnit": {"state": "translated", "value": "Управление расширениями…"}}}},
-    "extensions_compatibility": {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Compatibility depends on the WebExtension APIs supported by WebKit. Store installation, automatic updates and native messaging are not available."}}, "ru": {"stringUnit": {"state": "translated", "value": "Совместимость зависит от API WebExtensions, поддерживаемых WebKit. Установка из магазинов, автообновление и native messaging пока недоступны."}}}},
+    "extensions_compatibility": {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Automatic updates and native messaging are unavailable."}}, "ru": {"stringUnit": {"state": "translated", "value": "Автоматические обновления и обмен сообщениями с нативными приложениями недоступны."}}}},
     "extensions_reload_hint": {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Reload pages after changing extensions or permissions. Scripts already run on a page remain until it is reloaded."}}, "ru": {"stringUnit": {"state": "translated", "value": "После изменения расширений или разрешений перезагрузите страницы. Уже выполненные скрипты остаются на странице до её перезагрузки."}}}},
     "extensions_background_timeout": {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "The extension background did not finish starting. Check extension compatibility and try again."}}, "ru": {"stringUnit": {"state": "translated", "value": "Фоновая часть расширения не запустилась вовремя. Проверьте совместимость расширения и попробуйте снова."}}}},
     "adblock_section": {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Ad blocking"}}, "ru": {"stringUnit": {"state": "translated", "value": "Блокировка рекламы"}}}},
     "adblock_enabled": {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Block ads"}}, "ru": {"stringUnit": {"state": "translated", "value": "Блокировать рекламу"}}}},
-    "adblock_detail": {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Blocks advertising requests and hides ad banners using AdGuard Base and Russian filters. Reload open pages after changing this setting."}}, "ru": {"stringUnit": {"state": "translated", "value": "Блокирует рекламные запросы и скрывает баннеры с помощью базового и русского фильтров AdGuard. После изменения настройки перезагрузите открытые страницы."}}}},
+    "adblock_detail": {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Use AdGuard Base and Russian filters to block ads. Reload open pages to apply changes."}}, "ru": {"stringUnit": {"state": "translated", "value": "Базовый и русский фильтры AdGuard скрывают рекламу. Чтобы применить изменения, перезагрузите открытые страницы."}}}},
     "adblock_failed": {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Ad blocking could not start. Restart the browser to try again."}}, "ru": {"stringUnit": {"state": "translated", "value": "Не удалось запустить блокировку рекламы. Перезапустите браузер, чтобы повторить попытку."}}}},
     "active_downloads": {
       "localizations": {
@@ -3696,8 +3702,8 @@
     },
     "fullscreen_panels_detail": {
       "localizations": {
-        "en": { "stringUnit": { "state": "translated", "value": "Choose the gradient that shows through the pinned sidebar and assistant panel in full screen. Floating panels are unchanged." } },
-        "ru": { "stringUnit": { "state": "translated", "value": "Выберите градиент, просвечивающий сквозь закреплённый сайдбар и панель ассистента в полноэкранном режиме. Вид плавающих панелей не меняется." } }
+        "en": { "stringUnit": { "state": "translated", "value": "Choose the background behind pinned panels in full screen. Floating panels keep their current appearance." } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Выберите фон закреплённых панелей в полноэкранном режиме. Вид плавающих панелей не изменится." } }
       }
     },
     "forward": {
@@ -4025,13 +4031,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Point starts unloading the least recently used tabs when browser memory reaches %@."
+            "value": "At %@ of memory usage, Point starts unloading the least recently used tabs."
           }
         },
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Point начнёт выгружать самые давно использованные вкладки, когда память браузера достигнет %@."
+            "value": "Когда Point займёт %@ памяти, он начнёт выгружать вкладки, которые вы дольше всего не открывали."
           }
         }
       }
@@ -4628,6 +4634,42 @@
         }
       }
     },
+    "onboarding_side_app_title": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Choose your Side App" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Выберите Side App" } }
+      }
+    },
+    "onboarding_side_app_detail": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Keep one app beside your tabs. Press ⌥⌘A to show or hide it. You can switch apps or add your own website in Settings." } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Откройте приложение рядом с вкладками. Нажмите ⌥⌘A, чтобы показать или скрыть панель. В настройках можно выбрать другое приложение или указать свой сайт." } }
+      }
+    },
+    "onboarding_use_service": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Use %@" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Выбрать %@" } }
+      }
+    },
+    "onboarding_mcp_title": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Connect %@ to Point with MCP?" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Подключить %@ к Point через MCP?" } }
+      }
+    },
+    "onboarding_mcp_detail": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "This lets the assistant read page content, open and close tabs, and manage folders and spaces via a remote relay. You'll be asked to sign in to the chat app first if needed. Private windows are excluded. You can turn off MCP in Side App settings." } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Ассистент сможет через удалённый сервер читать содержимое страниц, открывать и закрывать вкладки, управлять папками и пространствами. Если вы ещё не вошли в чат-приложение, Point сначала попросит войти. Приватные окна недоступны. Отключить MCP можно в настройках Side App." } }
+      }
+    },
+    "onboarding_mcp_connect": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Connect with MCP" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Подключить через MCP" } }
+      }
+    },
     "onboarding_default_title": {
       "localizations": {
         "en": {
@@ -4745,13 +4787,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Take another look at split view, search engines, and folders."
+            "value": "Explore split view, search and folders, then set up a Side App and optional MCP access."
           }
         },
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ещё раз посмотрите на разделение экрана, поисковики и папки."
+            "value": "Посмотрите, как работают разделение экрана, поиск и папки. Выберите Side App и при желании подключите MCP."
           }
         }
       }
@@ -5726,6 +5768,108 @@
         "ru": { "stringUnit": { "state": "translated", "value": "Выключено" } }
       }
     },
+    "settings_search": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Search settings" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Поиск по настройкам" } }
+      }
+    },
+    "settings_clear_search": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Clear search" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Очистить поиск" } }
+      }
+    },
+    "settings_saver": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Tab memory saver" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Экономия памяти вкладок" } }
+      }
+    },
+    "settings_saver_detail": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Point unloads inactive tabs and restores their scroll position and history when you return. Tabs playing media stay active." } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Point выгружает неактивные вкладки, а при возврате восстанавливает историю и позицию прокрутки. Вкладки с воспроизводимым медиа остаются активными." } }
+      }
+    },
+    "settings_saver_balanced": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Balanced" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Сбалансированный" } }
+      }
+    },
+    "settings_saver_balanced_detail": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Keep the last %ld background tabs and pinned tabs active. Put others to sleep after %ld minutes." } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Оставлять активными %ld последние фоновые вкладки и закреплённые. Остальные выгружать через %ld минут." } }
+      }
+    },
+    "settings_saver_aggressive": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Maximum savings" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Максимальная экономия" } }
+      }
+    },
+    "settings_saver_aggressive_detail": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Keep the last %ld background tabs active. Put others to sleep after %ld minutes, including pinned tabs." } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Оставлять активными %ld последние фоновые вкладки. Остальные, включая закреплённые, выгружать через %ld минут." } }
+      }
+    },
+    "settings_saver_off": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Off" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Выключено" } }
+      }
+    },
+    "settings_saver_off_detail": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Unload tabs only at the memory limit or when the system is critically low on memory." } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Выгружать вкладки только при достижении лимита или критической нехватке памяти." } }
+      }
+    },
+    "settings_exclusions": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Sites that stay active" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Исключения для сайтов" } }
+      }
+    },
+    "settings_exclusions_detail": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Enter domains separated by commas. The sleep timer skips these sites and their subdomains." } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Укажите домены через запятую. Point не будет выгружать эти сайты и их поддомены по таймеру." } }
+      }
+    },
+    "settings_install": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Add an extension" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Установка расширения" } }
+      }
+    },
+    "settings_install_action": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Install" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Установить" } }
+      }
+    },
+    "settings_installed": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Installed extensions" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Установленные расширения" } }
+      }
+    },
+    "settings_no_extensions": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "No extensions installed" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Нет установленных расширений" } }
+      }
+    },
+    "settings_compatibility": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Compatibility and permissions" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Совместимость и разрешения" } }
+      }
+    },
     "settings_title": {
       "localizations": {
         "en": { "stringUnit": { "state": "translated", "value": "Settings" } },
@@ -6542,8 +6686,8 @@
     },
     "updates_detail": {
       "localizations": {
-        "en": { "stringUnit": { "state": "translated", "value": "Point checks GitHub Releases no more than once every 24 hours while it is running." } },
-        "ru": { "stringUnit": { "state": "translated", "value": "Point проверяет GitHub Releases не чаще одного раза в 24 часа во время работы." } }
+        "en": { "stringUnit": { "state": "translated", "value": "Point checks GitHub for updates once a day while running." } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Во время работы Point раз в сутки проверяет наличие обновлений на GitHub." } }
       }
     },
     "update_check_available": {
@@ -6896,8 +7040,8 @@
     },
     "glass_window_frame_detail": {
       "localizations": {
-        "en": { "stringUnit": { "state": "translated", "value": "Wraps the page in a thin Liquid Glass border and rounds all four page corners, even with the sidebar or tab bar open." } },
-        "ru": { "stringUnit": { "state": "translated", "value": "Окружает страницу тонкой стеклянной рамкой Liquid Glass и скругляет все четыре угла страницы, включая верхние при открытом сайдбаре или панели вкладок." } }
+        "en": { "stringUnit": { "state": "translated", "value": "Add a thin Liquid Glass border and round the corners of the page." } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Тонкая рамка Liquid Glass со скруглёнными углами вокруг страницы." } }
       }
     },
     "media_hide_player": {

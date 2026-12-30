@@ -130,7 +130,7 @@ struct HorizontalTabHoverCard: View {
                     tint: .orange
                 )
             )
-        } else if tab.lifecycleState == .evicted || tab.lifecycleState == .suspended {
+        } else if tab.showsEvictionIndicator || tab.lifecycleState == .suspended {
             badges.append(
                 StatusBadge(
                     id: "sleeping",

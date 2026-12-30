@@ -395,6 +395,7 @@ public final class PointMCPServer {
 public enum PointMCPAutoConnectOverlayState: Equatable, Sendable {
     case hidden
     case connecting(providerName: String)
+    case signInRequired(providerName: String)
     case succeeded(providerName: String, alreadyConnected: Bool)
     case needsAttention(providerName: String, title: String, guidance: String)
 }
@@ -412,10 +413,15 @@ public final class PointMCPService {
     public private(set) var isAutoConnecting = false
     public private(set) var autoConnectOverlayState: PointMCPAutoConnectOverlayState = .hidden
     public private(set) var isAutoConnectOverlayRevealed = false
+    public private(set) var awaitingSignInProvider: SideAppAIProvider?
     public private(set) var lastAutoConnectMessage: String?
 
     public var shouldShowAutoConnectOverlay: Bool {
         autoConnectOverlayState != .hidden && !isAutoConnectOverlayRevealed
+    }
+
+    public var shouldShowSignInBanner: Bool {
+        awaitingSignInProvider != nil && !shouldShowAutoConnectOverlay
     }
 
     public func revealAutoConnectOverlay() {
@@ -423,6 +429,32 @@ public final class PointMCPService {
         if case .needsAttention = autoConnectOverlayState {
             autoConnectOverlayState = .hidden
         }
+    }
+
+    public func beginSignInFlow() {
+        guard let model = pendingSignInModel ?? activeStandardWindow(),
+              let provider = awaitingSignInProvider ?? model.configuredSideAppAIProvider
+        else { return }
+        awaitingSignInProvider = provider
+        pendingSignInModel = model
+        isAutoConnectOverlayRevealed = true
+        autoConnectOverlayState = .hidden
+        model.openSideApp()
+        startWatchingForSignIn(provider: provider, in: model)
+    }
+
+    public func continueAfterSignIn() {
+        guard let model = pendingSignInModel ?? activeStandardWindow() else { return }
+        cancelSignInWatch()
+        connectToSelectedAI(in: model)
+    }
+
+    public func cancelSignInWait() {
+        cancelSignInWatch()
+        if case .signInRequired = autoConnectOverlayState {
+            autoConnectOverlayState = .hidden
+        }
+        lastAutoConnectMessage = nil
     }
 
     public func retryLastAutoConnect() {
@@ -437,6 +469,8 @@ public final class PointMCPService {
     @ObservationIgnored private var cachedSecret: String?
     @ObservationIgnored private var standardWindows: [WeakWindowBox] = []
     @ObservationIgnored private var autoConnectTask: Task<Void, Never>?
+    @ObservationIgnored private var signInWatchTask: Task<Void, Never>?
+    @ObservationIgnored private weak var pendingSignInModel: BrowserWindowModel?
 
     private final class WeakWindowBox {
         weak var value: BrowserWindowModel?
@@ -498,6 +532,7 @@ public final class PointMCPService {
     public func stop() {
         autoConnectTask?.cancel()
         autoConnectTask = nil
+        cancelSignInWatch()
         relayClient?.disconnect()
         connectionState = .disabled
     }
@@ -562,15 +597,13 @@ public final class PointMCPService {
               let descriptor = PointMCPProviderDescriptor.descriptor(for: provider)
         else { return }
 
-        if !isEnabled {
-            setEnabled(true)
-        }
-        guard let mcpURL = capabilityURL else {
+        guard relayBaseURL != nil else {
             lastAutoConnectMessage = BrowserLocalization.string("mcp_invalid_relay_url")
             return
         }
 
         autoConnectTask?.cancel()
+        cancelSignInWatch()
         isAutoConnectOverlayRevealed = false
         autoConnectOverlayState = .connecting(providerName: provider.displayName)
         isAutoConnecting = true
@@ -585,7 +618,13 @@ public final class PointMCPService {
         let engine = model.ensureSideAppEngine(for: model.sideApp)
         let baselineFinishCount = engine.navigationFinishCount
         let handshakeBaseline = server.handshakeCount
-        engine.load(descriptor.connectorSettingsURL)
+        let alreadyOnSettings = engine.url.map { current in
+            current.host?.lowercased() == descriptor.connectorSettingsURL.host?.lowercased()
+                && current.path.lowercased() == descriptor.connectorSettingsURL.path.lowercased()
+        } ?? false
+        if !alreadyOnSettings || engine.isLoading {
+            engine.load(descriptor.connectorSettingsURL)
+        }
 
         autoConnectTask = Task { @MainActor [weak self, weak model, weak engine] in
             defer {
@@ -596,12 +635,29 @@ public final class PointMCPService {
                 return
             }
 
-            _ = await engine.waitForPageReady(
-                afterFinishCount: baselineFinishCount,
-                targetURL: descriptor.connectorSettingsURL,
-                timeoutSeconds: 20
-            )
+            if !alreadyOnSettings || engine.isLoading {
+                _ = await engine.waitForPageReady(
+                    afterFinishCount: baselineFinishCount,
+                    targetURL: descriptor.connectorSettingsURL,
+                    timeoutSeconds: 20
+                )
+            }
             guard !Task.isCancelled, let self, let model else { return }
+
+            // Ask the user to sign in to the chat app before enabling the relay or running connector setup.
+            if await engine.detectMCPSignInRequired(provider: provider) {
+                self.showSignInRequired(provider: provider, in: model)
+                return
+            }
+
+            if !self.isEnabled {
+                self.setEnabled(true)
+            }
+            guard let mcpURL = self.capabilityURL else {
+                self.lastAutoConnectMessage = BrowserLocalization.string("mcp_invalid_relay_url")
+                self.autoConnectOverlayState = .hidden
+                return
+            }
 
             // Ensure the relay WebSocket is online before the AI provider probes our MCP endpoint.
             let relayWaitStart = ContinuousClock.now
@@ -630,6 +686,10 @@ public final class PointMCPService {
                     timeoutSeconds: 12
                 )
                 guard !Task.isCancelled else { return }
+                if await engine.detectMCPSignInRequired(provider: provider) {
+                    self.showSignInRequired(provider: provider, in: model)
+                    return
+                }
                 status = await engine.runMCPAutoConnect(
                     provider: provider,
                     mcpURL: mcpURL,
@@ -639,6 +699,8 @@ public final class PointMCPService {
 
             guard !Task.isCancelled else { return }
             switch status {
+            case .signInRequired:
+                self.showSignInRequired(provider: provider, in: model)
             case .connected(let domVerified):
                 if !domVerified && self.server.handshakeCount == handshakeBaseline {
                     let confirmWaitStart = ContinuousClock.now
@@ -741,6 +803,68 @@ public final class PointMCPService {
         guard !Task.isCancelled else { return }
         autoConnectOverlayState = .hidden
         model.showToast(toastMessage)
+    }
+
+    private func showSignInRequired(
+        provider: SideAppAIProvider,
+        in model: BrowserWindowModel
+    ) {
+        let message = BrowserLocalization.string("mcp_autoconnect_signin_required", provider.displayName)
+        awaitingSignInProvider = provider
+        pendingSignInModel = model
+        lastAutoConnectMessage = message
+        autoConnectOverlayState = .signInRequired(providerName: provider.displayName)
+        isAutoConnectOverlayRevealed = false
+    }
+
+    private func startWatchingForSignIn(
+        provider: SideAppAIProvider,
+        in model: BrowserWindowModel
+    ) {
+        signInWatchTask?.cancel()
+        guard let engine = model.sideApp.engine else { return }
+        signInWatchTask = Task { @MainActor [weak self, weak model, weak engine] in
+            let deadline = ContinuousClock.now + .seconds(600)
+            while !Task.isCancelled && ContinuousClock.now < deadline {
+                try? await Task.sleep(for: .milliseconds(1200))
+                guard !Task.isCancelled, let self, let model, let engine else { return }
+                guard self.awaitingSignInProvider == provider else { return }
+                guard model.configuredSideAppAIProvider == provider else {
+                    self.cancelSignInWatch()
+                    return
+                }
+                guard !engine.isLoading,
+                      let currentURL = engine.url,
+                      PointMCPAutoConnectAdapter.isProviderAppURL(currentURL, for: provider)
+                else { continue }
+
+                let stillNeedsSignIn = await engine.detectMCPSignInRequired(provider: provider)
+                guard !Task.isCancelled, self.awaitingSignInProvider == provider else { return }
+                if !stillNeedsSignIn {
+                    // Brief settle to avoid triggering on a mid-login redirect bounce.
+                    try? await Task.sleep(for: .milliseconds(800))
+                    guard !Task.isCancelled, self.awaitingSignInProvider == provider else { return }
+                    guard !engine.isLoading,
+                          let settledURL = engine.url,
+                          PointMCPAutoConnectAdapter.isProviderAppURL(settledURL, for: provider)
+                    else { continue }
+                    let confirmedSignedOut = await engine.detectMCPSignInRequired(provider: provider)
+                    guard !Task.isCancelled, self.awaitingSignInProvider == provider else { return }
+                    if !confirmedSignedOut {
+                        self.cancelSignInWatch()
+                        self.connectToSelectedAI(in: model)
+                        return
+                    }
+                }
+            }
+        }
+    }
+
+    private func cancelSignInWatch() {
+        signInWatchTask?.cancel()
+        signInWatchTask = nil
+        awaitingSignInProvider = nil
+        pendingSignInModel = nil
     }
 
     private func showNeedsAttentionOverlay(

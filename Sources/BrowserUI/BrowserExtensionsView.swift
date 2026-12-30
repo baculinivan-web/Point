@@ -3,125 +3,141 @@ import SwiftUI
 
 struct BrowserExtensionsSettingsView: View {
     let model: BrowserWindowModel
+    let topics: Set<SettingsTopic>
     private var manager: BrowserExtensionManager { model.extensionManager }
 
     @State private var storeLink = ""
 
     var body: some View {
-        Form {
-            Section {
-                Text(BrowserLocalization.string("extensions_description"))
-                    .font(.callout).foregroundStyle(.secondary)
-                TextField(BrowserLocalization.string("extensions_store_link"), text: $storeLink)
-                    .textFieldStyle(.roundedBorder)
-                    .onSubmit { installStoreLink() }
-                    .disabled(manager.isBusy || !manager.canModify || model.isPrivate)
-                HStack {
-                    Button(BrowserLocalization.string("extensions_store_install"), systemImage: "arrow.down.circle") {
-                        installStoreLink()
-                    }
-                    .disabled(storeLink.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                    Button(BrowserLocalization.string("extensions_store_browse")) {
-                        model.openTab(
-                            url: URL(string: "https://chromewebstore.google.com/category/extensions")!,
-                            inBackground: false
-                        )
-                    }
-                }
-                .disabled(manager.isBusy || !manager.canModify || model.isPrivate)
-                Text(BrowserLocalization.string("extensions_store_original"))
-                    .font(.caption).foregroundStyle(.secondary)
-                Button(BrowserLocalization.string("extensions_install_folder"), systemImage: "folder.badge.plus") {
-                    manager.chooseAndInstall()
-                }
-                .disabled(manager.isBusy || !manager.canModify || model.isPrivate)
-                if let stage = manager.storeInstallationStage {
-                    HStack {
-                        if manager.isBusy { ProgressView().controlSize(.small) }
-                        Text(BrowserLocalization.string(stage.rawValue)).font(.callout)
-                    }
-                } else if manager.isBusy { ProgressView().controlSize(.small) }
-                if model.isPrivate {
-                    Text(BrowserLocalization.string("extensions_private_disabled"))
-                        .foregroundStyle(.secondary)
-                }
-                if let error = manager.errorMessage {
-                    Text(error).foregroundStyle(.red).textSelection(.enabled)
-                    Button(BrowserLocalization.string("close")) { manager.errorMessage = nil }
-                }
-            }
-            if manager.installed.isEmpty && !manager.isBusy {
-                Section { Text(BrowserLocalization.string("extensions_empty")).foregroundStyle(.secondary) }
-            }
-            ForEach(manager.installed) { record in
-                Section {
-                    Toggle(isOn: Binding(get: { record.isEnabled }, set: { enabled in
-                        Task { await manager.setEnabled(enabled, id: record.id) }
-                    })) {
-                        HStack {
-                            if let image = manager.context(for: record.id)?.webExtension.icon(for: CGSize(width: 28, height: 28)) {
-                                Image(nsImage: image).resizable().frame(width: 28, height: 28)
-                            } else { Image(systemName: "puzzlepiece.extension").frame(width: 28, height: 28) }
-                            VStack(alignment: .leading) {
-                                Text(record.name).fontWeight(.medium)
-                                Text(record.version).font(.caption).foregroundStyle(.secondary)
-                            }
-                        }
-                    }
-                    .disabled(manager.isBusy || !manager.canModify || model.isPrivate)
-                    if let notice = manager.compatibilityNotice(for: record.id) {
-                        Text(notice).font(.caption).foregroundStyle(.secondary)
-                    }
-                    if let error = manager.diagnostics(for: record.id) {
-                        Text(error).font(.caption).foregroundStyle(.red).textSelection(.enabled)
-                    }
-                    DisclosureGroup(BrowserLocalization.string("extensions_permissions")) {
-                        let grants = record.permissions + record.sites
-                        if grants.isEmpty { Text(BrowserLocalization.string("extensions_no_permissions")) }
-                        ForEach(record.permissions, id: \.self) { permission in
-                            permissionRow(permission) { manager.revokeAccess(id: record.id, permission: permission) }
-                        }
-                        ForEach(record.sites, id: \.self) { site in
-                            permissionRow(site) { manager.revokeAccess(id: record.id, site: site) }
-                        }
-                        HStack {
-                            Button(BrowserLocalization.string("extensions_review_access")) { manager.reviewAccess(id: record.id) }
-                                .disabled(!record.isEnabled)
-                            Button(BrowserLocalization.string("extensions_revoke_access")) { manager.revokeAccess(id: record.id) }
-                                .disabled(grants.isEmpty)
-                        }
-                        .disabled(manager.isBusy || !manager.canModify || model.isPrivate)
-                    }
-                    HStack {
-                        if manager.sidePanelURL(for: record.id) != nil {
-                            Button(BrowserLocalization.string("extensions_open_side_panel")) {
-                                manager.openSidePanel(id: record.id, model: model)
-                            }
-                        }
-                        if manager.context(for: record.id)?.optionsPageURL != nil {
-                            Button(BrowserLocalization.string("extensions_options")) { manager.openOptions(id: record.id, model: model) }
-                        }
-                        Spacer()
-                        Button(BrowserLocalization.string("extensions_remove"), role: .destructive) { manager.remove(id: record.id) }
-                    }
-                    .disabled(manager.isBusy || !manager.canModify || model.isPrivate)
-                }
-            }
-            Section {
-                Text(BrowserLocalization.string("extensions_compatibility"))
-                    .font(.caption).foregroundStyle(.secondary)
-                Text(BrowserLocalization.string("extensions_css_limitation"))
-                    .font(.caption).foregroundStyle(.secondary)
-                Text(BrowserLocalization.string("extensions_reload_hint"))
-                    .font(.caption).foregroundStyle(.secondary)
-            }
+        VStack(spacing: 16) {
+            if topics.contains(.install) { installation }
+            if topics.contains(.installed) { installedExtensions }
         }
-        .formStyle(.grouped)
         .task {
             if let url = model.currentPageURL, (try? ChromeWebStoreInstaller.extensionID(from: url.absoluteString)) != nil {
                 storeLink = url.absoluteString
             }
             await manager.restore()
+        }
+    }
+
+    private var editingDisabled: Bool {
+        manager.isBusy || !manager.canModify || model.isPrivate
+    }
+
+    private var installation: some View {
+        SettingsCard("settings_install") {
+            SettingsDetail(BrowserLocalization.string("extensions_description"))
+            HStack {
+                TextField(BrowserLocalization.string("extensions_store_link"), text: $storeLink)
+                    .onSubmit { installStoreLink() }
+                Button(BrowserLocalization.string("settings_install_action"), action: installStoreLink)
+                    .buttonStyle(.borderedProminent)
+                    .disabled(storeLink.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            }
+            .controlSize(.large)
+            .disabled(editingDisabled)
+            HStack {
+                Button(BrowserLocalization.string("extensions_store_browse"), systemImage: "arrow.up.right") {
+                    model.openTab(
+                        url: URL(string: "https://chromewebstore.google.com/category/extensions")!,
+                        inBackground: false
+                    )
+                }
+                Button(BrowserLocalization.string("extensions_install_folder"), systemImage: "folder.badge.plus") {
+                    manager.chooseAndInstall()
+                }
+            }
+            .disabled(editingDisabled)
+            if let stage = manager.storeInstallationStage {
+                HStack {
+                    if manager.isBusy { ProgressView().controlSize(.small) }
+                    Text(BrowserLocalization.string(stage.rawValue)).font(.callout)
+                }
+            } else if manager.isBusy { ProgressView().controlSize(.small) }
+            if model.isPrivate {
+                Text(BrowserLocalization.string("extensions_private_disabled"))
+                    .foregroundStyle(.secondary)
+            }
+            if let error = manager.errorMessage {
+                Text(error).foregroundStyle(.red).textSelection(.enabled)
+                Button(BrowserLocalization.string("close")) { manager.errorMessage = nil }
+            }
+            DisclosureGroup(BrowserLocalization.string("settings_compatibility")) {
+                VStack(alignment: .leading, spacing: 8) {
+                    SettingsDetail(BrowserLocalization.string("extensions_store_original"))
+                    SettingsDetail(BrowserLocalization.string("extensions_compatibility"))
+                    SettingsDetail(BrowserLocalization.string("extensions_css_limitation"))
+                    SettingsDetail(BrowserLocalization.string("extensions_reload_hint"))
+                }
+                .padding(.top, 6)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var installedExtensions: some View {
+        if manager.installed.isEmpty && !manager.isBusy {
+            SettingsCard {
+                Label(BrowserLocalization.string("settings_no_extensions"), systemImage: "puzzlepiece.extension")
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 24)
+            }
+        }
+        ForEach(manager.installed) { record in
+            SettingsCard {
+                Toggle(isOn: Binding(get: { record.isEnabled }, set: { enabled in
+                    Task { await manager.setEnabled(enabled, id: record.id) }
+                })) {
+                    HStack {
+                        if let image = manager.context(for: record.id)?.webExtension.icon(for: CGSize(width: 28, height: 28)) {
+                            Image(nsImage: image).resizable().frame(width: 28, height: 28)
+                        } else { Image(systemName: "puzzlepiece.extension").frame(width: 28, height: 28) }
+                        VStack(alignment: .leading) {
+                            Text(record.name).fontWeight(.medium)
+                            Text(record.version).font(.caption).foregroundStyle(.secondary)
+                        }
+                    }
+                }
+                .disabled(editingDisabled)
+                if let notice = manager.compatibilityNotice(for: record.id) {
+                    Text(notice).font(.caption).foregroundStyle(.secondary)
+                }
+                if let error = manager.diagnostics(for: record.id) {
+                    Text(error).font(.caption).foregroundStyle(.red).textSelection(.enabled)
+                }
+                DisclosureGroup(BrowserLocalization.string("extensions_permissions")) {
+                    let grants = record.permissions + record.sites
+                    if grants.isEmpty { Text(BrowserLocalization.string("extensions_no_permissions")) }
+                    ForEach(record.permissions, id: \.self) { permission in
+                        permissionRow(permission) { manager.revokeAccess(id: record.id, permission: permission) }
+                    }
+                    ForEach(record.sites, id: \.self) { site in
+                        permissionRow(site) { manager.revokeAccess(id: record.id, site: site) }
+                    }
+                    HStack {
+                        Button(BrowserLocalization.string("extensions_review_access")) { manager.reviewAccess(id: record.id) }
+                            .disabled(!record.isEnabled)
+                        Button(BrowserLocalization.string("extensions_revoke_access")) { manager.revokeAccess(id: record.id) }
+                            .disabled(grants.isEmpty)
+                    }
+                    .disabled(editingDisabled)
+                }
+                HStack {
+                    if manager.sidePanelURL(for: record.id) != nil {
+                        Button(BrowserLocalization.string("extensions_open_side_panel")) {
+                            manager.openSidePanel(id: record.id, model: model)
+                        }
+                    }
+                    if manager.context(for: record.id)?.optionsPageURL != nil {
+                        Button(BrowserLocalization.string("extensions_options")) { manager.openOptions(id: record.id, model: model) }
+                    }
+                    Spacer()
+                    Button(BrowserLocalization.string("extensions_remove"), role: .destructive) { manager.remove(id: record.id) }
+                }
+                .disabled(editingDisabled)
+            }
         }
     }
 

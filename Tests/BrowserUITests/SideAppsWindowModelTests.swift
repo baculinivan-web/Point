@@ -7,6 +7,24 @@ import Testing
 @Suite("Side App window model")
 @MainActor
 struct SideAppsWindowModelTests {
+    @Test("Every built-in service has a readable local icon and a unique settings selection")
+    func sideAppIcons() throws {
+        for preset in SideAppPreset.catalog {
+            let image = try #require(SideAppServiceIcon.images[preset.id])
+            #expect(image.isValid)
+            #expect(image.size.width >= 76)
+            #expect(SideAppPreset.catalog.filter { $0.matches(preset.url) } == [preset])
+        }
+        let custom = try #require(URL(string: "https://example.org/"))
+        #expect(!SideAppPreset.catalog.contains { $0.matches(custom) })
+    }
+
+    @Test("The welcome tour offers MCP only for supported assistants")
+    func onboardingMCPChoices() {
+        let services = SideAppPreset.catalog.filter(\.supportsPointMCP)
+        #expect(Set(services.map(\.id)) == ["chatgpt", "claude", "gemini"])
+    }
+
     @Test("Manages a single configured Side App with preset selection, custom URL, and persistence")
     func singleSideAppConfigurationAndPersistence() async throws {
         let sideAppRepository = InMemorySideAppRepository(persistsWithinLifetime: true)

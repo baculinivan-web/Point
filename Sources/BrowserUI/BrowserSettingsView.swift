@@ -37,6 +37,9 @@ public struct BrowserSettingsView: View {
     private var tabSleepExcludedDomains = ""
     @Bindable private var adBlock = AdBlockController.shared
 
+    @State private var search = ""
+    @FocusState private var searchFocused: Bool
+    @State private var scrollPosition = ScrollPosition(edge: .top)
     @State private var isDefaultBrowser = false
     @State private var isDefaultBrowserUpdateInProgress = false
     @State private var defaultBrowserError: String?
@@ -49,21 +52,64 @@ public struct BrowserSettingsView: View {
         self.model = model
     }
 
+    private var selection: BrowserSettingsSection {
+        model.presentedSettingsSection ?? .general
+    }
+
+    private var isSearching: Bool {
+        !search.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
     public var body: some View {
-        HStack(spacing: 0) {
-            settingsSidebar
-                .frame(width: 158)
-
-            Divider()
-
-            VStack(spacing: 0) {
-                settingsHeader
-                Divider()
-                selectedSettings
+        let topics = SettingsTopic.visible(
+            in: selection, query: search,
+            installedNames: isSearching ? model.extensionManager.installed.map(\.name) : []
+        )
+        VStack(spacing: 0) {
+            VStack(spacing: 20) {
+                header
+                navigation
             }
+            .padding(.top, 28)
+            .padding(.bottom, 12)
+            .frame(maxWidth: 740)
+            .padding(.horizontal, 22)
+
+            ScrollView {
+                VStack(alignment: .leading, spacing: 16) {
+                    if topics.isEmpty {
+                        ContentUnavailableView.search(text: search)
+                            .padding(.top, 56)
+                    } else {
+                        generalSettings(topics)
+                        appearanceSettings(topics)
+                        if topics.contains(.sideApp) || topics.contains(.integration) {
+                            SideAppSettingsView(model: model, topics: topics)
+                        }
+                        performanceSettings(topics)
+                        if topics.contains(.install) || topics.contains(.installed) {
+                            BrowserExtensionsSettingsView(model: model, topics: topics)
+                        }
+                    }
+                }
+                .frame(maxWidth: 740)
+                .padding(.horizontal, 22)
+                .padding(.top, 10)
+                .padding(.bottom, 40)
+                .frame(maxWidth: .infinity)
+            }
+            .scrollPosition($scrollPosition)
+            .onChange(of: search) { scrollPosition.scrollTo(edge: .top) }
+            .id(selection)
         }
+        .toggleStyle(.switch)
+        .textFieldStyle(.roundedBorder)
         .background(Color(nsColor: .windowBackgroundColor))
-        .onExitCommand { model.dismissSettings() }
+        .onChange(of: selection) { search = "" }
+        .onExitCommand {
+            if !search.isEmpty { search = "" }
+            else { model.dismissSettings() }
+        }
         .onAppear(perform: refreshDefaultBrowserStatus)
         .onReceive(
             NotificationCenter.default.publisher(
@@ -93,219 +139,197 @@ public struct BrowserSettingsView: View {
         }
     }
 
-    private var settingsSidebar: some View {
-        VStack(alignment: .leading, spacing: 5) {
-            Text(BrowserLocalization.string("settings_title"))
-                .font(.title3.weight(.semibold))
-                .padding(.horizontal, 12)
-                .padding(.bottom, 12)
-
-            ForEach(BrowserSettingsSection.allCases) { section in
-                Button {
-                    model.presentedSettingsSection = section
-                } label: {
-                    Label(section.title, systemImage: section.symbol)
-                        .font(.callout.weight(.medium))
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.horizontal, 10)
-                        .frame(height: 34)
-                        .background(
-                            selection == section
-                                ? Color.accentColor.opacity(0.88)
-                                : Color.clear,
-                            in: RoundedRectangle(cornerRadius: 8, style: .continuous)
-                        )
-                        .foregroundStyle(selection == section ? .white : .primary)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
+    private var header: some View {
+        HStack(spacing: 12) {
+            ViewThatFits(in: .horizontal) {
+                Text(BrowserLocalization.string("settings_title"))
+                    .font(.system(size: 28, weight: .bold))
+                    .fixedSize()
+                    .accessibilityAddTraits(.isHeader)
+                Color.clear.frame(width: 0, height: 0)
             }
+            Spacer(minLength: 0)
+            HStack(spacing: 7) {
+                Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+                TextField(BrowserLocalization.string("settings_search"), text: $search)
+                    .textFieldStyle(.plain)
+                    .focused($searchFocused)
+                if !search.isEmpty {
+                    Button {
+                        search = ""
+                        searchFocused = true
+                    } label: {
+                        Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(BrowserLocalization.string("settings_clear_search"))
+                }
+            }
+            .padding(.horizontal, 12)
+            .frame(minWidth: 130, maxWidth: 225, minHeight: 34)
+            .background(.primary.opacity(0.055), in: .capsule)
+            .overlay { Capsule().strokeBorder(searchFocused ? Color.accentColor : .clear, lineWidth: 2) }
 
-            Spacer()
-        }
-        .padding(12)
-        .background(.primary.opacity(0.035))
-    }
-
-    private var settingsHeader: some View {
-        HStack {
-            Label(selection.title, systemImage: selection.symbol)
-                .font(.headline)
-
-            Spacer()
-
-            Button {
-                model.dismissSettings()
-            } label: {
+            Button { model.dismissSettings() } label: {
                 Image(systemName: "xmark")
-                    .font(.system(size: 11, weight: .semibold))
-                    .frame(width: 22, height: 22)
+                    .font(.system(size: 12, weight: .semibold))
+                    .frame(width: 24, height: 24)
             }
             .buttonStyle(.glass)
+            .buttonBorderShape(.circle)
             .help(BrowserLocalization.string("close"))
             .accessibilityLabel(BrowserLocalization.string("close"))
         }
-        .padding(.horizontal, 16)
-        .frame(height: 48)
+    }
+
+    private var navigation: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 2) {
+                ForEach(BrowserSettingsSection.allCases) { section in
+                    let selected = section == selection && !isSearching
+                    Button {
+                        navigate(to: section)
+                    } label: {
+                        HStack(spacing: 6) {
+                            Image(systemName: section.symbol)
+                            Text(section.title)
+                        }
+                        .font(.system(size: 13, weight: .medium))
+                        .foregroundStyle(selected ? Color.accentColor : .secondary)
+                        .padding(.horizontal, 12)
+                        .frame(height: 34)
+                        .background(selected ? Color.accentColor.opacity(0.12) : .clear, in: .capsule)
+                        .contentShape(.capsule)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityAddTraits(selected ? .isSelected : [])
+                }
+            }
+            .fixedSize()
+            Menu {
+                ForEach(BrowserSettingsSection.allCases) { section in
+                    Button(section.title, systemImage: section.symbol) { navigate(to: section) }
+                }
+            } label: {
+                Label(isSearching ? BrowserLocalization.string("settings_title") : selection.title,
+                      systemImage: selection.symbol)
+            }
+            .controlSize(.large)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func navigate(to section: BrowserSettingsSection) {
+        search = ""
+        searchFocused = false
+        model.presentedSettingsSection = section
     }
 
     @ViewBuilder
-    private var selectedSettings: some View {
-        switch selection {
-        case .general:
-            generalSettings
-        case .appearance:
-            appearanceSettings
-        case .sideApp:
-            SideAppSettingsView(model: model)
-        case .performance:
-            performanceSettings
-        case .extensions:
-            BrowserExtensionsSettingsView(model: model)
+    private func generalSettings(_ topics: Set<SettingsTopic>) -> some View {
+        if !topics.isDisjoint(with: [.browser, .blocking, .updates, .tour]) {
+            SettingsCard {
+                if topics.contains(.browser) {
+                    SettingsRow(symbol: "globe", tint: .blue,
+                                title: BrowserLocalization.string("default_browser"),
+                                detail: BrowserLocalization.string("default_browser_detail")) {
+                        if isDefaultBrowser {
+                            Label(BrowserLocalization.string("default_browser_current"), systemImage: "checkmark.circle.fill")
+                                .foregroundStyle(.green)
+                        } else if isDefaultBrowserUpdateInProgress {
+                            ProgressView().controlSize(.small)
+                        } else {
+                            Button(BrowserLocalization.string("make_default_browser"), action: makeDefaultBrowser)
+                        }
+                    }
+                    if let defaultBrowserError {
+                        Text(defaultBrowserError).foregroundStyle(.red)
+                    }
+                }
+                if topics.contains(.blocking) {
+                    if topics.contains(.browser) { Divider() }
+                    SettingsRow(symbol: "shield.lefthalf.filled", tint: .green,
+                                title: BrowserLocalization.string("adblock_enabled"),
+                                detail: BrowserLocalization.string("adblock_detail")) {
+                        Toggle(BrowserLocalization.string("adblock_enabled"), isOn: $adBlock.isEnabled)
+                            .labelsHidden()
+                    }
+                    if adBlock.hasFailed {
+                        Text(BrowserLocalization.string("adblock_failed")).foregroundStyle(.red)
+                    }
+                }
+                if topics.contains(.updates) {
+                    if !topics.isDisjoint(with: [.browser, .blocking]) { Divider() }
+                    SettingsRow(symbol: "arrow.triangle.2.circlepath", tint: .blue,
+                                title: BrowserLocalization.string("updates"),
+                                detail: BrowserLocalization.string("updates_detail")) {
+                        Button(BrowserLocalization.string("check_for_updates")) {
+                            isCheckingForUpdates = true
+                            updateCheckStatus = nil
+                            NotificationCenter.default.post(name: BrowserManualUpdate.checkRequested, object: nil)
+                        }
+                        .disabled(isCheckingForUpdates)
+                    }
+                    if isCheckingForUpdates {
+                        HStack {
+                            ProgressView().controlSize(.small)
+                            SettingsDetail(BrowserLocalization.string("checking_for_updates"))
+                        }
+                    } else if let status = updateCheckStatus {
+                        Text(updateCheckStatusText(status))
+                            .foregroundStyle(status == .unavailable || status == .configurationMissing ? .red : .secondary)
+                    }
+                }
+                if topics.contains(.tour) {
+                    if !topics.isDisjoint(with: [.browser, .blocking, .updates]) { Divider() }
+                    SettingsRow(symbol: "sparkles", tint: .purple,
+                                title: BrowserLocalization.string("onboarding_section_title"),
+                                detail: BrowserLocalization.string("onboarding_section_detail")) {
+                        Button(BrowserLocalization.string("onboarding_replay")) {
+                            model.dismissSettings()
+                            BrowserOnboarding.requestReplay()
+                        }
+                    }
+                }
+            }
         }
     }
 
-    private var selection: BrowserSettingsSection {
-        model.presentedSettingsSection ?? .general
-    }
-
-    private var generalSettings: some View {
-        Form {
-            Section(BrowserLocalization.string("adblock_section")) {
-                Toggle(BrowserLocalization.string("adblock_enabled"), isOn: $adBlock.isEnabled)
-                Text(BrowserLocalization.string("adblock_detail"))
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                if adBlock.hasFailed {
-                    Text(BrowserLocalization.string("adblock_failed"))
-                        .font(.caption)
-                        .foregroundStyle(.red)
-                }
-            }
-            Section(BrowserLocalization.string("default_browser")) {
-                Text(BrowserLocalization.string("default_browser_detail"))
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-
-                if isDefaultBrowser {
-                    Label(
-                        BrowserLocalization.string("default_browser_current"),
-                        systemImage: "checkmark.circle.fill"
-                    )
-                    .foregroundStyle(.green)
-                } else {
-                    Button(BrowserLocalization.string("make_default_browser")) {
-                        makeDefaultBrowser()
-                    }
-                    .disabled(isDefaultBrowserUpdateInProgress)
-                }
-
-                if isDefaultBrowserUpdateInProgress {
-                    ProgressView().controlSize(.small)
-                }
-
-                if let defaultBrowserError {
-                    Text(defaultBrowserError)
-                        .font(.caption)
-                        .foregroundStyle(.red)
-                }
-            }
-
-            Section(BrowserLocalization.string("updates")) {
-                Text(BrowserLocalization.string("updates_detail"))
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-
-                Button(BrowserLocalization.string("check_for_updates")) {
-                    isCheckingForUpdates = true
-                    updateCheckStatus = nil
-                    NotificationCenter.default.post(
-                        name: BrowserManualUpdate.checkRequested,
-                        object: nil
-                    )
-                }
-                .disabled(isCheckingForUpdates)
-
-                if isCheckingForUpdates {
-                    HStack(spacing: 8) {
-                        ProgressView().controlSize(.small)
-                        Text(BrowserLocalization.string("checking_for_updates"))
-                    }
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                } else if let updateCheckStatus {
-                    Text(updateCheckStatusText(updateCheckStatus))
-                        .font(.caption)
-                        .foregroundStyle(
-                            updateCheckStatus == .unavailable
-                                || updateCheckStatus == .configurationMissing
-                                ? .red : .secondary
-                        )
-                }
-            }
-
-            Section(BrowserLocalization.string("onboarding_section_title")) {
-                Text(BrowserLocalization.string("onboarding_section_detail"))
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-
-                Button(BrowserLocalization.string("onboarding_replay")) {
-                    model.dismissSettings()
-                    BrowserOnboarding.requestReplay()
-                }
-            }
-        }
-        .settingsFormStyle()
-    }
-
-    private var appearanceSettings: some View {
-        Form {
-            Section(BrowserLocalization.string("tab_bar_section")) {
+    @ViewBuilder
+    private func appearanceSettings(_ topics: Set<SettingsTopic>) -> some View {
+        if topics.contains(.tabs) {
+            SettingsCard("tab_bar_section") {
                 TabBarLayoutPicker(model: model)
-
-                Text(tabBarLayoutDetail)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
+                SettingsDetail(tabBarLayoutDetail)
             }
-
-            Section(BrowserLocalization.string("window_frame_section")) {
-                Toggle(
-                    BrowserLocalization.string("glass_window_frame"),
-                    isOn: Binding(
+        }
+        if topics.contains(.frame) {
+            SettingsCard {
+                SettingsRow(symbol: "macwindow", tint: .cyan,
+                            title: BrowserLocalization.string("glass_window_frame"),
+                            detail: BrowserLocalization.string("glass_window_frame_detail")) {
+                    Toggle(BrowserLocalization.string("glass_window_frame"), isOn: Binding(
                         get: { model.showsGlassWindowFrame },
                         set: { model.setShowsGlassWindowFrame($0) }
-                    )
-                )
-
+                    )).labelsHidden()
+                }
                 if model.showsGlassWindowFrame {
-                    Toggle(
-                        BrowserLocalization.string("glass_frame_with_hidden_sidebar"),
-                        isOn: Binding(
+                    Divider()
+                    LabeledContent(BrowserLocalization.string("glass_frame_with_hidden_sidebar")) {
+                        Toggle(BrowserLocalization.string("glass_frame_with_hidden_sidebar"), isOn: Binding(
                             get: { model.showsGlassFrameWithHiddenSidebar },
                             set: { model.setShowsGlassFrameWithHiddenSidebar($0) }
-                        )
-                    )
+                        )).labelsHidden()
+                    }
                 }
-
-                Text(BrowserLocalization.string("glass_window_frame_detail"))
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-
-            Section(BrowserLocalization.string("fullscreen_panels")) {
-                Text(BrowserLocalization.string("fullscreen_panels_detail"))
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-
-                FullScreenPanelBackdropPicker()
             }
         }
-        .settingsFormStyle()
+        if topics.contains(.backdrop) {
+            SettingsCard("fullscreen_panels") {
+                FullScreenPanelBackdropPicker()
+                SettingsDetail(BrowserLocalization.string("fullscreen_panels_detail"))
+            }
+        }
     }
 
     private var tabBarLayoutDetail: String {
@@ -329,59 +353,78 @@ public struct BrowserSettingsView: View {
         )
     }
 
-    private var performanceSettings: some View {
-        Form {
-            Section(BrowserLocalization.string("memory_management")) {
-                Picker("Экономия памяти вкладок", selection: tabSleepMode) {
-                    Text("Сбалансированный (4 активные + сон 10 мин)").tag(TabMemorySaverMode.balanced)
-                    Text("Экономия памяти (2 активные + сон 5 мин)").tag(TabMemorySaverMode.aggressive)
-                    Text("Выкл (только по лимиту RAM)").tag(TabMemorySaverMode.off)
+    @ViewBuilder
+    private func performanceSettings(_ topics: Set<SettingsTopic>) -> some View {
+        if topics.contains(.saver) {
+            SettingsCard("settings_saver") {
+                SettingsDetail(BrowserLocalization.string("settings_saver_detail"))
+                VStack(spacing: 3) {
+                    ForEach(TabMemorySaverMode.allCases) { mode in
+                        let selected = mode == tabSleepMode.wrappedValue
+                        Button {
+                            tabSleepMode.wrappedValue = mode
+                        } label: {
+                            HStack(spacing: 12) {
+                                Image(systemName: selected ? "checkmark.circle.fill" : "circle")
+                                    .font(.system(size: 18))
+                                    .foregroundStyle(selected ? Color.accentColor : .secondary)
+                                    .accessibilityHidden(true)
+                                VStack(alignment: .leading, spacing: 3) {
+                                    Text(BrowserLocalization.string("settings_saver_\(mode.rawValue)"))
+                                        .font(.system(size: 14, weight: .medium))
+                                    SettingsDetail(mode.summary)
+                                }
+                            }
+                            .padding(12)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .background(selected ? Color.accentColor.opacity(0.09) : .clear, in: .rect(cornerRadius: 12))
+                            .contentShape(.rect)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityAddTraits(selected ? .isSelected : [])
+                    }
                 }
-
-                Text("Неактивные вкладки выгружаются из памяти с сохранением скролла и истории. Закреплённые вкладки (в сбалансированном режиме), медиа и страницы с несохранённым вводом защищены.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-
                 if tabSleepMode.wrappedValue != .off {
-                    TextField(
-                        "Не усыплять сайты (через запятую)",
-                        text: $tabSleepExcludedDomains,
-                        prompt: Text(verbatim: "web.telegram.org, figma.com, docs.google.com")
-                    )
+                    Divider()
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text(BrowserLocalization.string("settings_exclusions")).fontWeight(.medium)
+                        SettingsDetail(BrowserLocalization.string("settings_exclusions_detail"))
+                        TextField(BrowserLocalization.string("settings_exclusions"),
+                                  text: $tabSleepExcludedDomains,
+                                  prompt: Text(verbatim: "web.telegram.org, figma.com, docs.google.com"))
+                            .controlSize(.large)
+                    }
                 }
-
-                LabeledContent(BrowserLocalization.string("memory_limit")) {
-                    Text(memoryLimitFraction, format: .percent.precision(.fractionLength(0)))
-                        .monospacedDigit()
-                }
-
-                Slider(
-                    value: $memoryLimitFraction,
-                    in: BrowserMemoryLimitSettings.allowedRange,
-                    step: 0.05
-                ) {
-                    Text(BrowserLocalization.string("memory_limit"))
-                } minimumValueLabel: {
-                    Text("25%").font(.caption)
-                } maximumValueLabel: {
-                    Text("90%").font(.caption)
-                }
-
-                Text(BrowserLocalization.string(
-                    "memory_limit_detail",
-                    formattedMemoryLimit
-                ))
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
             }
         }
-        .settingsFormStyle()
+        if topics.contains(.limit) {
+            SettingsCard {
+                HStack {
+                    Text(BrowserLocalization.string("memory_limit"))
+                        .font(.system(size: 15, weight: .semibold))
+                    Spacer()
+                    Text(memoryLimitFraction, format: .percent.precision(.fractionLength(0)))
+                        .font(.system(size: 20, weight: .semibold, design: .rounded))
+                        .monospacedDigit()
+                        .foregroundStyle(Color.accentColor)
+                }
+                let range = BrowserMemoryLimitSettings.allowedRange
+                Slider(value: $memoryLimitFraction, in: range, step: 0.05) {
+                    Text(BrowserLocalization.string("memory_limit"))
+                } minimumValueLabel: {
+                    Text(range.lowerBound, format: .percent)
+                } maximumValueLabel: {
+                    Text(range.upperBound, format: .percent)
+                }
+                .labelsHidden()
+                SettingsDetail(BrowserLocalization.string("memory_limit_detail", formattedMemoryLimit))
+            }
+        }
     }
 
     private var formattedMemoryLimit: String {
-        let bytes = UInt64(Double(physicalMemoryBytes) * memoryLimitFraction)
+        let fraction = BrowserMemoryLimitSettings.normalizedFraction(memoryLimitFraction)
+        let bytes = UInt64(Double(physicalMemoryBytes) * fraction)
         return ByteCountFormatter.string(
             fromByteCount: Int64(clamping: bytes),
             countStyle: .memory
@@ -460,7 +503,7 @@ private struct TabBarLayoutPicker: View {
     }
 
     var body: some View {
-        HStack(spacing: 12) {
+        LazyVGrid(columns: [GridItem(.adaptive(minimum: 170), spacing: 14)], spacing: 14) {
             ForEach(Option.allCases) { option in
                 let isSelected = selectedOption == option
                 Button {
@@ -469,9 +512,9 @@ private struct TabBarLayoutPicker: View {
                     VStack(spacing: 8) {
                         previewCard(for: option, isSelected: isSelected)
                         Text(option.title)
-                            .font(.caption.weight(isSelected ? .semibold : .regular))
+                            .font(.system(size: 12, weight: isSelected ? .semibold : .regular))
                             .foregroundStyle(isSelected ? .primary : .secondary)
-                            .lineLimit(1)
+                            .multilineTextAlignment(.center)
                     }
                     .frame(maxWidth: .infinity)
                     .contentShape(Rectangle())
@@ -500,7 +543,7 @@ private struct TabBarLayoutPicker: View {
     private func previewCard(for option: Option, isSelected: Bool) -> some View {
         ZStack {
             RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .fill(.primary.opacity(0.05))
+                .fill(Color.accentColor.opacity(isSelected ? 0.10 : 0.035))
 
             Group {
                 switch option {
@@ -585,7 +628,7 @@ private struct TabBarLayoutPicker: View {
                 }
             }
         }
-        .frame(height: 76)
+        .frame(height: 98)
         .overlay {
             RoundedRectangle(cornerRadius: 10, style: .continuous)
                 .strokeBorder(
@@ -604,9 +647,13 @@ private struct TabBarLayoutPicker: View {
     }
 }
 
-private extension View {
-    func settingsFormStyle() -> some View {
-        formStyle(.grouped)
-            .scrollContentBackground(.hidden)
+extension TabMemorySaverMode {
+    var summary: String {
+        guard let timeout = idleEvictionTimeout else {
+            return BrowserLocalization.string("settings_saver_off_detail")
+        }
+        return BrowserLocalization.string(
+            "settings_saver_\(rawValue)_detail", hotBackgroundTabCount, Int(timeout / 60)
+        )
     }
 }

@@ -12,6 +12,33 @@ struct SideAppPanelView: View {
     private let mcp = PointMCPService.shared
 
     var body: some View {
+        VStack(spacing: isFramed ? 8 : 0) {
+            if mcp.shouldShowSignInBanner, let provider = mcp.awaitingSignInProvider {
+                SideAppSignInBannerView(
+                    providerName: provider.displayName,
+                    isFramed: isFramed,
+                    onConnect: {
+                        mcp.continueAfterSignIn()
+                    },
+                    onCancel: {
+                        withAnimation(.easeOut(duration: 0.24)) {
+                            mcp.cancelSignInWait()
+                        }
+                    }
+                )
+                .transition(.move(edge: .top).combined(with: .opacity))
+            }
+
+            webPane
+        }
+        .animation(.easeOut(duration: 0.38), value: mcp.shouldShowAutoConnectOverlay)
+        .animation(.easeOut(duration: 0.28), value: mcp.shouldShowSignInBanner)
+        .animation(.easeInOut(duration: 0.32), value: mcp.autoConnectOverlayState)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel(app.displayTitle)
+    }
+
+    private var webPane: some View {
         ZStack {
             if let engine = app.engine {
                 WKWebViewHost(
@@ -31,6 +58,16 @@ struct SideAppPanelView: View {
                             mcp.revealAutoConnectOverlay()
                         }
                     },
+                    onBeginSignIn: {
+                        withAnimation(.easeOut(duration: 0.32)) {
+                            mcp.beginSignInFlow()
+                        }
+                    },
+                    onCancel: {
+                        withAnimation(.easeOut(duration: 0.28)) {
+                            mcp.cancelSignInWait()
+                        }
+                    },
                     onCopyURL: {
                         mcp.copyCapabilityURL()
                     },
@@ -47,8 +84,7 @@ struct SideAppPanelView: View {
                 .zIndex(10)
             }
         }
-        .animation(.easeOut(duration: 0.38), value: mcp.shouldShowAutoConnectOverlay)
-        .animation(.easeInOut(duration: 0.32), value: mcp.autoConnectOverlayState)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
         .clipped()
         .clipShape(
             RoundedRectangle(
@@ -78,8 +114,6 @@ struct SideAppPanelView: View {
             radius: isFramed ? 8 : 0,
             y: isFramed ? 2 : 0
         )
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel(app.displayTitle)
     }
 }
 
@@ -144,6 +178,72 @@ struct SideAppResizeHandle: View {
     }
 }
 
+struct SideAppSignInBannerView: View {
+    let providerName: String
+    let isFramed: Bool
+    let onConnect: () -> Void
+    let onCancel: () -> Void
+
+    var body: some View {
+        HStack(spacing: 10) {
+            ProgressView()
+                .controlSize(.small)
+
+            Text(BrowserLocalization.string("mcp_signin_banner_waiting", providerName))
+                .font(.system(size: 12, weight: .medium))
+                .lineLimit(2)
+                .fixedSize(horizontal: false, vertical: true)
+
+            Spacer(minLength: 4)
+
+            Button(BrowserLocalization.string("mcp_signin_banner_connect"), action: onConnect)
+                .buttonStyle(.borderedProminent)
+                .controlSize(.small)
+
+            Button(action: onCancel) {
+                Image(systemName: "xmark")
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundStyle(.secondary)
+                    .frame(width: 20, height: 20)
+                    .contentShape(Circle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(BrowserLocalization.string("cancel"))
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
+        .frame(maxWidth: .infinity)
+        .background {
+            if isFramed {
+                RoundedRectangle(cornerRadius: GlassWindowFrameLayout.pageCornerRadius, style: .continuous)
+                    .fill(.thinMaterial)
+                    .overlay(
+                        RoundedRectangle(cornerRadius: GlassWindowFrameLayout.pageCornerRadius, style: .continuous)
+                            .strokeBorder(Color.primary.opacity(0.08), lineWidth: 0.5)
+                    )
+            } else {
+                Rectangle()
+                    .fill(.regularMaterial)
+                    .overlay(alignment: .bottom) {
+                        Rectangle()
+                            .fill(.separator.opacity(0.6))
+                            .frame(height: 0.75)
+                    }
+                    .overlay(alignment: .leading) {
+                        Rectangle()
+                            .fill(.separator.opacity(0.6))
+                            .frame(width: 0.75)
+                    }
+            }
+        }
+        .shadow(
+            color: .black.opacity(isFramed ? 0.10 : 0),
+            radius: isFramed ? 6 : 0,
+            y: isFramed ? 2 : 0
+        )
+    }
+}
+
 struct SideAppIconView: View {
     let app: BrowserSideApp
     let size: CGFloat
@@ -153,7 +253,9 @@ struct SideAppIconView: View {
             RoundedRectangle(cornerRadius: size * 0.27, style: .continuous)
                 .fill(.quaternary)
 
-            if let favicon = app.favicon {
+            if let preset = SideAppPreset.catalog.first(where: { $0.matches(app.url) }) {
+                SideAppServiceIcon(preset: preset, size: size * 0.8)
+            } else if let favicon = app.favicon {
                 FaviconArtwork(image: favicon)
                     .padding(size * 0.14)
             } else {

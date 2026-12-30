@@ -113,6 +113,7 @@ struct FullScreenPanelBackdropView: View {
 }
 
 struct FullScreenPanelBackdropPicker: View {
+    @Environment(\.colorScheme) private var colorScheme
     @AppStorage(FullScreenPanelBackdrop.defaultsKey)
     private var backdropRawValue = FullScreenPanelBackdrop.neutral.rawValue
     @AppStorage(FullScreenPanelBackdrop.customStartColorKey)
@@ -121,12 +122,34 @@ struct FullScreenPanelBackdropPicker: View {
     private var customEndHex = "#25B8B0"
 
     var body: some View {
-        Picker(
-            BrowserLocalization.string("fullscreen_panel_backdrop_picker"),
-            selection: backdropBinding
-        ) {
+        LazyVGrid(columns: [GridItem(.adaptive(minimum: 112), spacing: 12)], spacing: 12) {
             ForEach(FullScreenPanelBackdrop.allCases) { option in
-                Text(option.title).tag(option)
+                let selected = option == backdrop
+                Button {
+                    backdropRawValue = option.rawValue
+                } label: {
+                    VStack(spacing: 7) {
+                        option.gradient(startColor: Color(panelGradientHex: customStartHex),
+                                        endColor: Color(panelGradientHex: customEndHex),
+                                        colorScheme: colorScheme)
+                            .frame(height: 54)
+                            .clipShape(.rect(cornerRadius: 10))
+                            .overlay {
+                                if selected {
+                                    Image(systemName: "checkmark.circle.fill")
+                                        .font(.title2)
+                                        .symbolRenderingMode(.palette)
+                                        .foregroundStyle(.white, .black.opacity(0.55))
+                                }
+                            }
+                        Text(option.title)
+                            .font(.system(size: 12, weight: selected ? .semibold : .regular))
+                            .foregroundStyle(selected ? .primary : .secondary)
+                            .multilineTextAlignment(.center)
+                    }
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(selected ? .isSelected : [])
             }
         }
 
@@ -146,13 +169,6 @@ struct FullScreenPanelBackdropPicker: View {
 
     private var backdrop: FullScreenPanelBackdrop {
         FullScreenPanelBackdrop(rawValue: backdropRawValue) ?? .neutral
-    }
-
-    private var backdropBinding: Binding<FullScreenPanelBackdrop> {
-        Binding(
-            get: { backdrop },
-            set: { backdropRawValue = $0.rawValue }
-        )
     }
 
     private var customStartColor: Binding<Color> {

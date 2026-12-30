@@ -511,7 +511,7 @@ private struct AllTabsPopoverContent: View {
                                                 .font(.caption2)
                                                 .foregroundStyle(.tertiary)
                                         }
-                                        if tab.lifecycleState == .evicted || tab.lifecycleState == .suspended {
+                                        if tab.showsEvictionIndicator || tab.lifecycleState == .suspended {
                                             Image(systemName: "moon.fill")
                                                 .font(.system(size: 9))
                                                 .foregroundStyle(.tertiary)

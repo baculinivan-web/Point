@@ -262,11 +262,12 @@ public struct BrowserWindowView: View {
                         .contentShape(Rectangle())
                         .ignoresSafeArea()
                         .onTapGesture { model.dismissOmnibox() }
-                        .zIndex(6)
+                        .zIndex(6.5)
                 } else {
                     Color.black.opacity(0.08)
                         .ignoresSafeArea()
                         .onTapGesture { model.dismissOmnibox() }
+                        .zIndex(24)
                     Group {
                         if model.isComposingNewTab {
                             GeometryReader { geometry in
@@ -286,6 +287,7 @@ public struct BrowserWindowView: View {
                         }
                     }
                     .transition(.opacity.combined(with: .scale(scale: 0.98)))
+                    .zIndex(25)
                 }
             }
 
@@ -355,7 +357,7 @@ public struct BrowserWindowView: View {
             }
 
             if isOnboardingPresented {
-                OnboardingOverlay {
+                OnboardingOverlay(model: model) {
                     isOnboardingPresented = false
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)

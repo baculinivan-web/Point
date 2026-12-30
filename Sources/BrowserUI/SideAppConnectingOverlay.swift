@@ -264,6 +264,8 @@ private struct SideAppMetalAuraView: NSViewRepresentable {
 struct SideAppConnectingOverlayView: View {
     let state: PointMCPAutoConnectOverlayState
     let onReveal: () -> Void
+    let onBeginSignIn: () -> Void
+    let onCancel: () -> Void
     let onCopyURL: () -> Bool
     let onRetry: () -> Void
 
@@ -274,7 +276,7 @@ struct SideAppConnectingOverlayView: View {
 
     private var auraMode: SideAppAuraMode {
         switch state {
-        case .hidden, .connecting: .connecting
+        case .hidden, .connecting, .signInRequired: .connecting
         case .succeeded: .succeeded
         case .needsAttention: .needsAttention
         }
@@ -292,10 +294,16 @@ struct SideAppConnectingOverlayView: View {
             )
             .allowsHitTesting(false)
 
-            // Background click reveals the underlying web view in any state.
+            // Background click reveals the underlying web view (or starts sign-in when prompted).
             Color.clear
                 .contentShape(Rectangle())
-                .onTapGesture(perform: onReveal)
+                .onTapGesture {
+                    if case .signInRequired = state {
+                        onBeginSignIn()
+                    } else {
+                        onReveal()
+                    }
+                }
 
             content
                 .padding(.horizontal, 26)
@@ -304,6 +312,7 @@ struct SideAppConnectingOverlayView: View {
         .onHover { hovering in
             isHovering = hovering
             if case .needsAttention = state { return }
+            if case .signInRequired = state { return }
             if hovering {
                 NSCursor.pointingHand.push()
             } else {
@@ -355,6 +364,52 @@ struct SideAppConnectingOverlayView: View {
                     .animation(.easeInOut(duration: 0.2), value: isHovering)
             }
             .allowsHitTesting(false)
+            .transition(.opacity.combined(with: .scale(scale: 0.96)))
+
+        case .signInRequired(let providerName):
+            VStack(spacing: 14) {
+                Image(systemName: "person.crop.circle.badge.exclamationmark")
+                    .font(.system(size: 26, weight: .medium))
+                    .foregroundStyle(colorScheme == .dark ? Color.white.opacity(0.92) : Color.accentColor)
+
+                Text(BrowserLocalization.string("mcp_overlay_signin_title", providerName))
+                    .font(.system(size: 15, weight: .semibold))
+                    .multilineTextAlignment(.center)
+                    .foregroundStyle(colorScheme == .dark ? Color.white.opacity(0.95) : Color.black.opacity(0.90))
+
+                Text(BrowserLocalization.string("mcp_overlay_signin_detail", providerName))
+                    .font(.system(size: 12.5))
+                    .multilineTextAlignment(.center)
+                    .foregroundStyle(colorScheme == .dark ? Color.white.opacity(0.70) : Color.black.opacity(0.68))
+                    .fixedSize(horizontal: false, vertical: true)
+
+                VStack(spacing: 8) {
+                    Button(action: onBeginSignIn) {
+                        Text(BrowserLocalization.string("mcp_overlay_signin_button", providerName))
+                            .frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .controlSize(.regular)
+
+                    Button(BrowserLocalization.string("cancel"), action: onCancel)
+                        .buttonStyle(.bordered)
+                        .controlSize(.small)
+                }
+                .padding(.top, 2)
+            }
+            .frame(maxWidth: 290)
+            .padding(20)
+            .background(
+                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                    .fill(colorScheme == .dark ? Color.black.opacity(0.32) : Color.white.opacity(0.56))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 16, style: .continuous)
+                            .strokeBorder(
+                                colorScheme == .dark ? Color.white.opacity(0.12) : Color.black.opacity(0.08),
+                                lineWidth: 0.75
+                            )
+                    )
+            )
             .transition(.opacity.combined(with: .scale(scale: 0.96)))
 
         case .succeeded(let providerName, let alreadyConnected):

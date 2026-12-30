@@ -14,15 +14,19 @@ APP_ICON_INFO="${BUILD_ROOT}/BrowserAppIcon-Info.plist"
 cd "${PROJECT_DIR}"
 swift build -c "${CONFIGURATION}" --scratch-path "${BUILD_ROOT}"
 
-XCSTRINGSTOOL="$(xcode-select -p)/usr/bin/xcstringstool"
-if [[ ! -x "${XCSTRINGSTOOL}" ]]; then
-    print -u2 "xcstringstool is required to compile Localizable.xcstrings."
-    exit 1
+# SwiftPM's Xcode build system compiles the catalog inside the signed bundle.
+# Only flat resource bundles need a manual compile at the bundle root.
+if [[ ! -d "${BUILD_ROOT}/${CONFIGURATION}/Browser_BrowserCore.bundle/Contents/Resources" ]]; then
+    XCSTRINGSTOOL="$(xcode-select -p)/usr/bin/xcstringstool"
+    if [[ ! -x "${XCSTRINGSTOOL}" ]]; then
+        print -u2 "xcstringstool is required to compile Localizable.xcstrings."
+        exit 1
+    fi
+    "${XCSTRINGSTOOL}" compile \
+        "Sources/BrowserCore/Resources/Localizable.xcstrings" \
+        --output-directory "${BUILD_ROOT}/${CONFIGURATION}/Browser_BrowserCore.bundle" \
+        --format stringsAndStringsdict
 fi
-"${XCSTRINGSTOOL}" compile \
-    "Sources/BrowserCore/Resources/Localizable.xcstrings" \
-    --output-directory "${BUILD_ROOT}/${CONFIGURATION}/Browser_BrowserCore.bundle" \
-    --format stringsAndStringsdict
 
 rm -rf "${APP_DIR}"
 mkdir -p "${MACOS_DIR}" "${RESOURCES_DIR}"

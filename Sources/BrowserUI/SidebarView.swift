@@ -1362,7 +1362,7 @@ private struct PinnedTabCard: View {
                     TabFavicon(tab: tab, size: 24)
                         .offset(y: isHovering && tab.domain != nil ? -7 : 0)
 
-                    if tab.lifecycleState == .evicted {
+                    if tab.showsEvictionIndicator {
                         EvictedTabIndicator()
                             .frame(
                                 maxWidth: .infinity,
@@ -1420,7 +1420,7 @@ private struct PinnedTabCard: View {
             )
         }
         .contextMenu { pinnedContextMenu }
-        .help(tab.lifecycleState == .evicted
+        .help(tab.showsEvictionIndicator
             ? BrowserLocalization.string("tab_unloaded_help")
             : (tab.url?.absoluteString ?? tab.displayTitle))
         .accessibilityLabel(accessibilityLabel)
@@ -1432,7 +1432,7 @@ private struct PinnedTabCard: View {
             tab.displayTitle,
             tab.domain,
             tab.isPinned ? BrowserLocalization.string("pinned") : nil,
-            tab.lifecycleState == .evicted
+            tab.showsEvictionIndicator
                 ? BrowserLocalization.string("tab_unloaded")
                 : nil,
             tab.isLoading ? BrowserLocalization.string("loading") : nil
@@ -1567,7 +1567,7 @@ private struct TabRow: View {
             TabFavicon(tab: tab, size: 22)
             tabTitle
             Spacer(minLength: 4)
-            if tab.lifecycleState == .evicted {
+            if tab.showsEvictionIndicator {
                 EvictedTabIndicator()
             }
         }
@@ -1583,7 +1583,7 @@ private struct TabRow: View {
                 .foregroundStyle(
                     isSelected
                         ? Color.primary
-                        : (tab.lifecycleState == .evicted ? Color.primary.opacity(0.60) : Color.primary.opacity(0.86))
+                        : (tab.showsEvictionIndicator ? Color.primary.opacity(0.60) : Color.primary.opacity(0.86))
                 )
                 .lineLimit(1)
             if let domain = tab.domain, isHovering {
@@ -1697,7 +1697,7 @@ private struct TabRow: View {
             tab.displayTitle,
             tab.domain,
             tab.isPinned ? BrowserLocalization.string("pinned") : nil,
-            tab.lifecycleState == .evicted
+            tab.showsEvictionIndicator
                 ? BrowserLocalization.string("tab_unloaded")
                 : nil,
             tab.isLoading ? BrowserLocalization.string("loading") : nil

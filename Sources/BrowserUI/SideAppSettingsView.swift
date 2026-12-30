@@ -3,6 +3,7 @@ import SwiftUI
 
 struct SideAppSettingsView: View {
     @Bindable var model: BrowserWindowModel
+    let topics: Set<SettingsTopic>
     @Bindable private var mcp = PointMCPService.shared
 
     @State private var customURLInput = ""
@@ -11,6 +12,7 @@ struct SideAppSettingsView: View {
     @State private var relayURLInput = ""
     @State private var relayURLError: String?
     @State private var didCopyURL = false
+    @State private var showsConnectionLink = false
 
     private var selectedProvider: SideAppAIProvider? {
         model.configuredSideAppAIProvider
@@ -21,14 +23,15 @@ struct SideAppSettingsView: View {
     }
 
     var body: some View {
-        Form {
-            currentAppSection
-            presetsSection
-            customAppSection
-            mcpIntegrationSection
+        VStack(spacing: 16) {
+            if topics.contains(.sideApp) {
+                currentAppSection
+                customAppSection
+            }
+            if topics.contains(.integration) {
+                mcpIntegrationSection
+            }
         }
-        .formStyle(.grouped)
-        .scrollContentBackground(.hidden)
         .onAppear {
             syncInputsFromModel()
         }
@@ -38,9 +41,9 @@ struct SideAppSettingsView: View {
     }
 
     private var currentAppSection: some View {
-        Section(BrowserLocalization.string("side_app_selected_section")) {
+        SettingsCard("side_app_selected_section") {
             HStack(spacing: 12) {
-                SideAppIconView(app: model.sideApp, size: 32)
+                SideAppIconView(app: model.sideApp, size: 42)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(model.sideApp.displayTitle)
                         .font(.headline)
@@ -50,43 +53,36 @@ struct SideAppSettingsView: View {
                         .lineLimit(1)
                 }
                 Spacer()
-                Button(
-                    model.isSideAppPanelOpen
-                        ? BrowserLocalization.string("close")
-                        : BrowserLocalization.string("side_apps_open")
-                ) {
+                Menu {
+                    Button(BrowserLocalization.string("reload")) {
+                        model.openSideApp()
+                        model.sideAppReload()
+                    }
+                    Button(BrowserLocalization.string("side_apps_go_home")) {
+                        model.openSideApp()
+                        model.sideAppGoHome()
+                    }
+                    Button(BrowserLocalization.string("side_apps_open_in_tab")) {
+                        model.openSideAppInTab()
+                    }
+                } label: {
+                    Image(systemName: "ellipsis.circle")
+                }
+                .menuStyle(.borderlessButton)
+                .menuIndicator(.hidden)
+                .fixedSize()
+                .accessibilityLabel(BrowserLocalization.string("side_apps_more_actions"))
+                Button(BrowserLocalization.string(model.isSideAppPanelOpen ? "close" : "side_apps_open")) {
                     model.toggleSideApp()
                 }
                 .buttonStyle(.borderedProminent)
             }
-
-            HStack(spacing: 8) {
-                Button(BrowserLocalization.string("reload")) {
-                    model.openSideApp()
-                    model.sideAppReload()
-                }
-                Button(BrowserLocalization.string("side_apps_go_home")) {
-                    model.openSideApp()
-                    model.sideAppGoHome()
-                }
-                Button(BrowserLocalization.string("side_apps_open_in_tab")) {
-                    model.openSideAppInTab()
-                }
-            }
-            .controlSize(.small)
-
-            Text(BrowserLocalization.string("side_app_single_hint"))
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-        }
-    }
-
-    private var presetsSection: some View {
-        Section(BrowserLocalization.string("side_apps_presets")) {
+            SettingsDetail(BrowserLocalization.string("side_app_single_hint"))
+            Divider()
+            Text(BrowserLocalization.string("side_apps_presets")).fontWeight(.medium)
             LazyVGrid(
                 columns: [
-                    GridItem(.adaptive(minimum: 132), spacing: 8)
+                    GridItem(.adaptive(minimum: 155), spacing: 8)
                 ],
                 spacing: 8
             ) {
@@ -99,19 +95,16 @@ struct SideAppSettingsView: View {
     }
 
     private func presetCard(_ preset: SideAppPreset) -> some View {
-        let isSelected = model.sideApp.url.host?.lowercased() == preset.url.host?.lowercased()
-            && model.sideApp.url.path == preset.url.path
+        let isSelected = preset.matches(model.sideApp.url)
         return Button {
             model.selectSideAppPreset(preset)
         } label: {
             HStack(spacing: 7) {
-                Image(systemName: preset.symbolName)
-                    .font(.system(size: 13, weight: .medium))
-                    .foregroundStyle(isSelected ? .white : (preset.aiProvider != nil ? Color.accentColor : .secondary))
-                    .frame(width: 18)
+                SideAppServiceIcon(preset: preset, size: 22)
                 Text(preset.title)
                     .font(.callout.weight(.medium))
                     .lineLimit(1)
+                    .minimumScaleFactor(0.90)
                 Spacer(minLength: 2)
                 if isSelected {
                     Image(systemName: "checkmark")
@@ -119,29 +112,32 @@ struct SideAppSettingsView: View {
                 }
             }
             .padding(.horizontal, 10)
-            .frame(height: 34)
-            .foregroundStyle(isSelected ? .white : .primary)
+            .frame(height: 40)
+            .foregroundStyle(isSelected ? Color.accentColor : .primary)
             .background(
-                isSelected ? Color.accentColor : Color.primary.opacity(0.055),
+                isSelected ? Color.accentColor.opacity(0.12) : Color.primary.opacity(0.05),
                 in: RoundedRectangle(cornerRadius: 9, style: .continuous)
             )
             .contentShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
         }
         .buttonStyle(.plain)
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 
     private var customAppSection: some View {
-        Section(BrowserLocalization.string("side_apps_custom_url")) {
+        SettingsCard("side_apps_custom_url") {
             TextField(
                 BrowserLocalization.string("side_apps_url_placeholder"),
                 text: $customURLInput
             )
+            .controlSize(.large)
             .onSubmit(applyCustomURL)
 
             TextField(
                 BrowserLocalization.string("side_apps_name_placeholder"),
                 text: $customTitleInput
             )
+            .controlSize(.large)
             .onSubmit(applyCustomURL)
 
             if let customURLError {
@@ -159,7 +155,7 @@ struct SideAppSettingsView: View {
     }
 
     private var mcpIntegrationSection: some View {
-        Section(BrowserLocalization.string("mcp_section_title")) {
+        SettingsCard("mcp_section_title") {
             if model.isPrivate {
                 Text(BrowserLocalization.string("mcp_private_disabled"))
                     .font(.caption)
@@ -183,10 +179,8 @@ struct SideAppSettingsView: View {
                     Spacer()
                 }
 
-                Text(BrowserLocalization.string("mcp_section_detail"))
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
+                SettingsDetail(BrowserLocalization.string("mcp_section_detail"))
+                Divider()
 
                 if let descriptor = mcpDescriptor {
                     VStack(alignment: .leading, spacing: 6) {
@@ -232,41 +226,10 @@ struct SideAppSettingsView: View {
                     }
                 }
 
-                VStack(alignment: .leading, spacing: 6) {
-                    Text(BrowserLocalization.string("mcp_capability_url_label"))
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(.secondary)
-
-                    Text(mcp.maskedCapabilityURL)
-                        .font(.caption.monospaced())
-                        .foregroundStyle(.primary)
-                        .textSelection(.enabled)
-
-                    HStack(spacing: 8) {
-                        Button {
-                            if mcp.copyCapabilityURL() {
-                                didCopyURL = true
-                                model.showToast(BrowserLocalization.string("mcp_url_copied"))
-                                Task { @MainActor in
-                                    try? await Task.sleep(for: .seconds(1.5))
-                                    didCopyURL = false
-                                }
-                            }
-                        } label: {
-                            Label(
-                                BrowserLocalization.string(
-                                    didCopyURL ? "mcp_url_copied_short" : "mcp_copy_url"
-                                ),
-                                systemImage: didCopyURL ? "checkmark" : "doc.on.doc"
-                            )
-                        }
-
-                        Button(BrowserLocalization.string("mcp_reset_url"), role: .destructive) {
-                            mcp.regenerateCapabilitySecret()
-                            model.showToast(BrowserLocalization.string("mcp_url_reset_done"))
-                        }
-                    }
-                    .controlSize(.small)
+                DisclosureGroup(BrowserLocalization.string("mcp_capability_url_label"),
+                                isExpanded: $showsConnectionLink) {
+                    // Creating the link touches Keychain. A search match alone should never do that.
+                    if showsConnectionLink { connectionLink }
                 }
 
                 DisclosureGroup(BrowserLocalization.string("mcp_advanced_relay")) {
@@ -302,6 +265,42 @@ struct SideAppSettingsView: View {
                 }
             }
         }
+    }
+
+    private var connectionLink: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text(mcp.maskedCapabilityURL)
+                .font(.caption.monospaced())
+                .foregroundStyle(.primary)
+                .textSelection(.enabled)
+
+            HStack(spacing: 8) {
+                Button {
+                    if mcp.copyCapabilityURL() {
+                        didCopyURL = true
+                        model.showToast(BrowserLocalization.string("mcp_url_copied"))
+                        Task { @MainActor in
+                            try? await Task.sleep(for: .seconds(1.5))
+                            didCopyURL = false
+                        }
+                    }
+                } label: {
+                    Label(
+                        BrowserLocalization.string(
+                            didCopyURL ? "mcp_url_copied_short" : "mcp_copy_url"
+                        ),
+                        systemImage: didCopyURL ? "checkmark" : "doc.on.doc"
+                    )
+                }
+
+                Button(BrowserLocalization.string("mcp_reset_url"), role: .destructive) {
+                    mcp.regenerateCapabilitySecret()
+                    model.showToast(BrowserLocalization.string("mcp_url_reset_done"))
+                }
+            }
+            .controlSize(.small)
+        }
+        .padding(.top, 8)
     }
 
     private var statusColor: Color {

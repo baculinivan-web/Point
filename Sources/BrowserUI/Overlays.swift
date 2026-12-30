@@ -339,23 +339,13 @@ private extension SearchEngine {
 
 @MainActor
 private enum SearchEngineIconCache {
-    static let bundle: Bundle = {
-        if let resourcesURL = Bundle.main.resourceURL,
-           let bundle = Bundle(
-               url: resourcesURL.appending(path: "Browser_BrowserUI.bundle")
-           ) {
-            return bundle
-        }
-        return Bundle.module
-    }()
-
     static let images: [SearchEngine: NSImage] = Dictionary(
         uniqueKeysWithValues: SearchEngine.allCases.compactMap { searchEngine in
-            let url = bundle.url(
+            let url = Bundle.browserUIResources.url(
                 forResource: searchEngine.iconResourceName,
                 withExtension: "svg",
                 subdirectory: "SearchEngines"
-            ) ?? bundle.url(
+            ) ?? Bundle.browserUIResources.url(
                 forResource: searchEngine.iconResourceName,
                 withExtension: "svg"
             )
