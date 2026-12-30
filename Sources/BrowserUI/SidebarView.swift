@@ -2301,8 +2301,9 @@ private struct NewTabRow: View {
 
                 Spacer(minLength: 4)
 
-                if !showsDropTarget {
-                    Text("⌘T")
+                if !showsDropTarget,
+                   let binding = BrowserShortcutPreferences.shared.preferredBinding(for: .newTab) {
+                    Text(binding.display)
                         .font(.caption)
                         .foregroundStyle(.tertiary)
                 }
@@ -2414,12 +2415,14 @@ private struct SidebarOmniboxButton: View {
                     .foregroundStyle(model.activeTab?.domain == nil ? .secondary : .primary)
                     .lineLimit(1)
                 Spacer()
-                Text("⌘L")
-                    .font(.system(size: 10, weight: .medium))
-                    .foregroundStyle(.tertiary)
-                    .padding(.horizontal, 5)
-                    .padding(.vertical, 1.5)
-                    .background(.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 4.5, style: .continuous))
+                if let binding = BrowserShortcutPreferences.shared.preferredBinding(for: .address) {
+                    Text(binding.display)
+                        .font(.system(size: 10, weight: .medium))
+                        .foregroundStyle(.tertiary)
+                        .padding(.horizontal, 5)
+                        .padding(.vertical, 1.5)
+                        .background(.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 4.5, style: .continuous))
+                }
             }
             .padding(.horizontal, 11)
             .frame(height: 34)
@@ -2443,9 +2446,10 @@ private struct SidebarNavigationHeader: View {
                     .frame(width: 28, height: 32)
                     .contentShape(Rectangle())
             }
-            .help(model.sidebarMode == .autoHide
-                ? BrowserLocalization.string("pin_sidebar_shortcut")
-                : BrowserLocalization.string("hide_sidebar_shortcut"))
+            .help(BrowserShortcutPreferences.shared.hint(
+                BrowserLocalization.string(model.sidebarMode == .autoHide ? "pin_sidebar" : "hide_sidebar"),
+                for: .sidebar
+            ))
             .accessibilityLabel(model.sidebarMode == .autoHide
                 ? BrowserLocalization.string("pin_sidebar")
                 : BrowserLocalization.string("hide_sidebar"))
@@ -2506,7 +2510,9 @@ private struct SidebarNavigationHeader: View {
                 .frame(width: 28, height: 32)
                 .contentShape(Rectangle())
             }
-            .help(BrowserLocalization.string("downloads_shortcut"))
+            .help(BrowserShortcutPreferences.shared.hint(
+                BrowserLocalization.string("downloads"), for: .downloads
+            ))
             .accessibilityLabel(BrowserLocalization.string("downloads"))
             .popover(
                 isPresented: Binding(

@@ -5,6 +5,7 @@ import Testing
 @testable import BrowserUI
 
 @Suite("Settings")
+@MainActor
 struct BrowserSettingsTests {
     @Test
     func previousWhiteAndBlackThemesResolveToSolid() {
@@ -29,7 +30,7 @@ struct BrowserSettingsTests {
         #expect(BrowserTheme(storedMode: "glass", storedColor: 0x224466).colorScheme == nil)
     }
 
-    @Test @MainActor
+    @Test
     func settingsTabNeverLooksUnloaded() {
         let tab = BrowserTab(snapshot: PersistedTab(
             id: TabID(), title: "Settings", url: nil, isPinned: false, spaceID: TabSpaceID(), position: 0

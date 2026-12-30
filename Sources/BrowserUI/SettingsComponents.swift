@@ -6,6 +6,7 @@ enum SettingsTopic: CaseIterable {
     case browser, blocking, updates, tour
     case theme, tabs, frame, backdrop
     case sideApp, integration
+    case shortcuts
     case saver, limit
     case install, installed
 
@@ -14,6 +15,7 @@ enum SettingsTopic: CaseIterable {
         case .browser, .blocking, .updates, .tour: .general
         case .theme, .tabs, .frame, .backdrop: .appearance
         case .sideApp, .integration: .sideApp
+        case .shortcuts: .shortcuts
         case .saver, .limit: .performance
         case .install, .installed: .extensions
         }
@@ -36,6 +38,7 @@ enum SettingsTopic: CaseIterable {
                          "fullscreen_panel_custom_start", "fullscreen_panel_custom_end"]
         case .sideApp: ["side_app_selected_section", "side_apps_presets", "side_apps_custom_url", "side_app_single_hint"]
         case .integration: ["mcp_section_title", "mcp_section_detail", "mcp_enable_toggle", "mcp_advanced_relay", "mcp_copy_url"]
+        case .shortcuts: ["shortcut_search", "shortcut_editor_detail"]
         case .saver: ["settings_saver", "settings_saver_detail", "settings_exclusions", "settings_exclusions_detail"]
             + TabMemorySaverMode.allCases.flatMap { ["settings_saver_\($0.rawValue)", "settings_saver_\($0.rawValue)_detail"] }
         case .limit: ["memory_limit", "memory_limit_detail", "memory_management"]
@@ -44,12 +47,16 @@ enum SettingsTopic: CaseIterable {
         }
     }
 
+    @MainActor
     static func visible(
         in selection: BrowserSettingsSection, query: String, installedNames: [String]
     ) -> Set<Self> {
         let words = query.split(whereSeparator: \.isWhitespace).map(String.init)
         guard !words.isEmpty else { return Set(allCases.filter { $0.section == selection }) }
         return Set(allCases.filter { topic in
+            if topic == .shortcuts {
+                return selection == .shortcuts || BrowserShortcutsSettingsView.hasMatches(for: query)
+            }
             var terms = [topic.section.title] + topic.keys.map { BrowserLocalization.string($0) }
             switch topic {
             case .sideApp: terms += SideAppPreset.catalog.map(\.title)

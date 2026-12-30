@@ -8,14 +8,19 @@ import SwiftUI
 final class TabSwitcherState {
     private(set) var ids: [TabID] = []
     private(set) var selectedIndex = 0
+    private(set) var holdModifier: BrowserKeyBinding.Modifiers = []
     var isPresented: Bool { !ids.isEmpty }
     var selectedID: TabID? { ids.indices.contains(selectedIndex) ? ids[selectedIndex] : nil }
 
-    func advance(in model: BrowserWindowModel, backwards: Bool = false) {
+    func advance(
+        in model: BrowserWindowModel, backwards: Bool = false,
+        holding modifier: BrowserKeyBinding.Modifiers = []
+    ) {
         if !isPresented {
             ids = model.tabSwitcherIDs
             guard ids.count > 1 else { cancel(); return }
             selectedIndex = ids.firstIndex { $0 == model.selectedTabID } ?? 0
+            holdModifier = modifier
         }
         selectedIndex = (selectedIndex + (backwards ? ids.count - 1 : 1)) % ids.count
     }
@@ -29,6 +34,7 @@ final class TabSwitcherState {
     func cancel() {
         ids = []
         selectedIndex = 0
+        holdModifier = []
     }
 }
 
@@ -99,7 +105,7 @@ struct TabSwitcherOverlay: View {
                                 if let id = state.selectedID { proxy.scrollTo(id) }
                             }
                         }
-                        Text(BrowserLocalization.string("tab_switcher_hint"))
+                        Text(BrowserLocalization.string("shortcut_switcher_hint", state.holdModifier.display))
                             .font(.caption)
                             .foregroundStyle(.secondary)
                             .padding(.horizontal, 8)
@@ -115,7 +121,7 @@ struct TabSwitcherOverlay: View {
         }
         .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: state.isPresented)
         .background {
-            TabSwitcherKeyMonitor(model: model, state: state, isEnabled: isEnabled)
+            BrowserShortcutKeyMonitor(model: model, state: state, isSwitcherEnabled: isEnabled)
                 .frame(width: 0, height: 0)
                 .allowsHitTesting(false)
                 .accessibilityHidden(true)
@@ -129,10 +135,10 @@ struct TabSwitcherOverlay: View {
     }
 }
 
-private struct TabSwitcherKeyMonitor: NSViewRepresentable {
+private struct BrowserShortcutKeyMonitor: NSViewRepresentable {
     let model: BrowserWindowModel
     let state: TabSwitcherState
-    let isEnabled: Bool
+    let isSwitcherEnabled: Bool
 
     func makeNSView(context: Context) -> MonitorView {
         let view = MonitorView()
@@ -143,7 +149,7 @@ private struct TabSwitcherKeyMonitor: NSViewRepresentable {
     func updateNSView(_ view: MonitorView, context: Context) {
         view.model = model
         view.state = state
-        view.isEnabled = isEnabled
+        view.isSwitcherEnabled = isSwitcherEnabled
     }
 
     static func dismantleNSView(_ view: MonitorView, coordinator: ()) { view.stop() }
@@ -152,57 +158,108 @@ private struct TabSwitcherKeyMonitor: NSViewRepresentable {
     final class MonitorView: NSView {
         weak var model: BrowserWindowModel?
         var state: TabSwitcherState?
-        var isEnabled = true
+        var isSwitcherEnabled = true
+        private let shortcuts = BrowserShortcutPreferences.shared
         private var monitor: Any?
         private var resignObserver: NSObjectProtocol?
+        private var menuObserver: NSObjectProtocol?
+        private var capturedKeyCode: UInt16?
 
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
             stop()
             guard let window else { return }
-            monitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .flagsChanged]) { [weak self] event in
+            // SwiftUI also supplies a File > Close item with its own implicit
+            // shortcut. Keep the menu action and let Point own the binding.
+            Task { @MainActor in Self.updateNativeCloseItem() }
+            menuObserver = NotificationCenter.default.addObserver(
+                forName: NSMenu.didBeginTrackingNotification, object: nil, queue: .main
+            ) { _ in
+                MainActor.assumeIsolated { Self.updateNativeCloseItem() }
+            }
+            monitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .keyUp, .flagsChanged]) { [weak self] event in
                 guard let self else { return event }
                 return self.handle(event)
             }
             resignObserver = NotificationCenter.default.addObserver(
                 forName: NSWindow.didResignKeyNotification, object: window, queue: .main
             ) { [weak self] _ in
-                MainActor.assumeIsolated { self?.state?.cancel() }
+                MainActor.assumeIsolated {
+                    self?.state?.cancel()
+                    self?.model?.shortcutRecorder.cancel()
+                    self?.capturedKeyCode = nil
+                }
             }
         }
 
         func stop() {
             if let monitor { NSEvent.removeMonitor(monitor) }
             if let resignObserver { NotificationCenter.default.removeObserver(resignObserver) }
+            if let menuObserver { NotificationCenter.default.removeObserver(menuObserver) }
             monitor = nil
             resignObserver = nil
+            menuObserver = nil
             state?.cancel()
+        }
+
+        private static func updateNativeCloseItem() {
+            guard let menu = NSApp.mainMenu else { return }
+            let selector = #selector(NSWindow.performClose(_:))
+            for item in menu.items.compactMap(\.submenu).flatMap(\.items) where item.action == selector {
+                if !item.keyEquivalent.isEmpty { item.keyEquivalent = "" }
+            }
         }
 
         private func handle(_ event: NSEvent) -> NSEvent? {
             guard let window, window.isKeyWindow, NSApp.isActive,
                   event.window == nil || event.window === window,
-                  isEnabled, let state, let model else { return event }
-            let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+                  let state, let model else { return event }
             if event.type == .flagsChanged {
-                if state.isPresented && !flags.contains(.control) { state.commit(in: model) }
+                let modifiers = BrowserKeyBinding.Modifiers(event.modifierFlags)
+                if state.isPresented && !modifiers.contains(state.holdModifier) {
+                    state.commit(in: model)
+                }
                 return event
             }
-            if event.keyCode == 48, flags.contains(.control),
-               !flags.contains(.command), !flags.contains(.option) {
-                state.advance(in: model, backwards: flags.contains(.shift))
+            if event.type == .keyUp {
+                guard capturedKeyCode == event.keyCode else { return event }
+                capturedKeyCode = nil
                 return nil
             }
-            guard state.isPresented else { return event }
-            switch event.keyCode {
-            case 53: state.cancel()
-            case 36, 76: state.commit(in: model)
-            case 123, 126: state.advance(in: model, backwards: true)
-            case 124, 125: state.advance(in: model)
-            default:
-                // Keep unrelated keystrokes from reaching the web page behind the menu.
+            if event.isARepeat && capturedKeyCode == event.keyCode { return nil }
+            if model.shortcutRecorder.capture(event, in: shortcuts) {
+                capturedKeyCode = event.keyCode
                 return nil
             }
+
+            let binding = BrowserKeyBinding(event: event)
+            let action = binding.flatMap { shortcuts.action(for: $0) }
+            if let action, action.isRecentSwitcher, let binding {
+                guard isSwitcherEnabled else { return nil }
+                let hold = binding.modifiers.switcherHold
+                if hold.isEmpty {
+                    action.perform(in: model)
+                } else {
+                    state.advance(in: model, backwards: action == .recentBackward, holding: hold)
+                }
+                return nil
+            }
+            if state.isPresented {
+                switch event.keyCode {
+                case 53: state.cancel()
+                case 36, 76: state.commit(in: model)
+                case 123, 126: state.advance(in: model, backwards: true)
+                case 124, 125: state.advance(in: model)
+                default: break
+                }
+                return nil
+            }
+            guard let action else {
+                // The system menu can be rebuilt when the focused scene changes.
+                let nativeClose = binding == BrowserShortcutAction.closeTab.defaultBinding
+                return nativeClose ? nil : event
+            }
+            if !event.isARepeat || action.repeats { action.perform(in: model) }
             return nil
         }
     }
