@@ -220,6 +220,42 @@ struct PointMCPAutoConnectTests {
         #expect(context?.mainText?.contains("Footer Noise") == false)
     }
 
+    @Test("Extracts valid UTF-16 page content when maxLength lands inside a surrogate pair or DOM has lone surrogates")
+    func extractsReadableContentWithSurrogatePairs() async throws {
+        let session = WebEngineSession(tabID: TabID(), websiteDataStore: .nonPersistent())
+        defer { session.invalidate() }
+        session.webView.frame = CGRect(x: 0, y: 0, width: 900, height: 600)
+
+        let prefix = String(repeating: "a", count: 255)
+        let html = """
+        <!doctype html>
+        <html>
+          <head><title>Emoji Test</title></head>
+          <body>
+            <article><p>\(prefix)😀after</p></article>
+          </body>
+        </html>
+        """
+        try await loadHTML(html, baseURL: URL(string: "https://example.com/emoji")!, in: session.webView)
+        let context = try #require(await session.extractReadablePageContent(maxLength: 256))
+        let mainText = try #require(context.mainText)
+        #expect(mainText.count == 255)
+        #expect(JSONSerialization.isValidJSONObject(["content": mainText]))
+
+        // Also verify pre-existing unpaired surrogates in document.title and body are sanitized.
+        _ = try await session.webView.evaluateJavaScript("""
+            document.title = 'Bad\\uD83DTitle';
+            document.querySelector('p').textContent = 'Text\\uDC00Here';
+        """)
+        let sanitized = try #require(await session.extractReadablePageContent(maxLength: 512))
+        #expect(JSONSerialization.isValidJSONObject([
+            "title": sanitized.title,
+            "content": sanitized.mainText ?? ""
+        ]))
+        #expect(sanitized.mainText?.contains("Text") == true)
+        #expect(sanitized.mainText?.contains("Here") == true)
+    }
+
     @Test("Side App supports downloading files from data: and blob: download links")
     func sideAppSupportsDataAndBlobDownloads() async throws {
         let session = WebEngineSession(tabID: TabID(), websiteDataStore: .nonPersistent(), isSideApp: true)

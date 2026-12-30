@@ -1,5 +1,6 @@
 import BrowserCore
 import Foundation
+import OSLog
 import Security
 
 public protocol PointMCPSecretStore: Sendable {
@@ -164,6 +165,7 @@ public final class PointMCPRelayClient {
     private let session: URLSession
     private let requestHandler: RequestHandler
     private let onStateChange: StateObserver
+    private static let logger = Logger(subsystem: "Browser", category: "mcp")
 
     private var targetWebSocketURL: URL?
     private var webSocketTask: URLSessionWebSocketTask?
@@ -296,20 +298,31 @@ public final class PointMCPRelayClient {
         else { return }
 
         let body = envelope.body ?? ""
+        Self.logger.notice("relay inbound reqId=\(reqId, privacy: .public) bodyBytes=\(body.utf8.count, privacy: .public)")
         Task { @MainActor [weak self] in
             guard let self else { return }
             let reply = await self.requestHandler(body)
-            guard self.generation == currentGeneration, self.webSocketTask === task else { return }
+            guard self.generation == currentGeneration, self.webSocketTask === task else {
+                Self.logger.error("relay dropping reply reqId=\(reqId, privacy: .public): socket replaced")
+                return
+            }
             let outbound = OutboundEnvelope(
                 reqId: reqId,
                 status: reply.status,
                 contentType: reply.contentType,
                 body: reply.body
             )
-            guard let encoded = try? JSONEncoder().encode(outbound),
-                  let payload = String(data: encoded, encoding: .utf8)
-            else { return }
-            try? await task.send(.string(payload))
+            do {
+                let encoded = try JSONEncoder().encode(outbound)
+                guard let payload = String(data: encoded, encoding: .utf8) else {
+                    Self.logger.error("relay UTF-8 decode failed reqId=\(reqId, privacy: .public)")
+                    return
+                }
+                Self.logger.notice("relay outbound reqId=\(reqId, privacy: .public) status=\(reply.status, privacy: .public) payloadBytes=\(encoded.count, privacy: .public)")
+                try await task.send(.string(payload))
+            } catch {
+                Self.logger.error("relay send failed reqId=\(reqId, privacy: .public) err=\(error.localizedDescription, privacy: .public)")
+            }
         }
     }
 

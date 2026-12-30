@@ -1,6 +1,7 @@
 @preconcurrency import AppKit
 import BrowserCore
 import Foundation
+import OSLog
 import WebKit
 
 @MainActor
@@ -501,16 +502,33 @@ public final class WebEngineSession: NSObject {
 
     /// Extracts the readable text of the current page for the AI assistant.
     public func extractPageText(limit: Int) async -> String? {
+        let safeLimit = max(0, limit)
         let script = """
         (() => {
           const root = document.querySelector('article') ||
             document.querySelector('main') || document.body;
           if (!root) { return ''; }
-          return root.innerText.replace(/\\n{3,}/g, '\\n\\n').slice(0, \(limit));
+          const text = root.innerText.replace(/\\n{3,}/g, '\\n\\n');
+          let end = Math.min(text.length, \(safeLimit));
+          if (end > 0 && end < text.length) {
+            const code = text.charCodeAt(end - 1);
+            if (code >= 0xD800 && code <= 0xDBFF) end -= 1;
+          }
+          const sliced = text.slice(0, end);
+          return typeof sliced.toWellFormed === 'function' ? sliced.toWellFormed() : sliced;
         })()
         """
-        let value = try? await webView.evaluateJavaScript(script)
-        return value as? String
+        do {
+            let raw = try await webView.evaluateJavaScript(script)
+            guard let value = raw as? String else {
+                Self.mcpLogger.error("extractPageText non-string result type=\(String(describing: type(of: raw)), privacy: .public)")
+                return nil
+            }
+            return Self.sanitizingUTF16(value)
+        } catch {
+            Self.mcpLogger.error("extractPageText failed: \(error.localizedDescription, privacy: .public)")
+            return nil
+        }
     }
 
     /// Captures the visible page as JPEG for the chat's screenshot tool.
@@ -536,13 +554,32 @@ public final class WebEngineSession: NSObject {
         }
     }
 
+    private static let mcpLogger = Logger(subsystem: "Browser", category: "mcp")
+
     /// Extracts cleaned readable page content and selection for Point MCP `read_tab_content`.
     public func extractReadablePageContent(maxLength: Int = 12_000) async -> SideAppPageContext? {
         guard let currentURL = webView.url,
               ["http", "https"].contains(currentURL.scheme?.lowercased() ?? "")
-        else { return nil }
+        else {
+            Self.mcpLogger.notice("extractReadablePageContent skipped non-http url=\(self.webView.url?.scheme ?? "nil", privacy: .public)")
+            return nil
+        }
         let limit = min(max(maxLength, 256), 40_000)
         let script = """
+        const safeSlice = (value, max) => {
+          const str = String(value || '');
+          let end = Math.min(str.length, max);
+          if (end > 0 && end < str.length) {
+            const code = str.charCodeAt(end - 1);
+            if (code >= 0xD800 && code <= 0xDBFF) end -= 1;
+          }
+          const sliced = str.slice(0, end);
+          return typeof sliced.toWellFormed === 'function' ? sliced.toWellFormed() : sliced;
+        };
+        const toSafeText = (value) => {
+          const str = String(value || '');
+          return typeof str.toWellFormed === 'function' ? str.toWellFormed() : str;
+        };
         const EXCLUDED = new Set(['SCRIPT','STYLE','NOSCRIPT','SVG','IFRAME','TEMPLATE','HEAD','META','LINK','AUDIO','VIDEO','CANVAS']);
         const CHROME = new Set(['NAV','FOOTER','ASIDE']);
         const BLOCK = new Set(['P','DIV','SECTION','ARTICLE','MAIN','HEADER','LI','H1','H2','H3','H4','H5','H6','BLOCKQUOTE','PRE','TR','BR']);
@@ -578,41 +615,53 @@ public final class WebEngineSession: NSObject {
             if (chunks.length && chunks[chunks.length - 1] !== '\\n') { chunks.push(' '); len += 1; }
             chunks.push(t); len += t.length;
           }
-          mainText = chunks.join('').replace(/\\n{3,}/g, '\\n\\n').trim().slice(0, maxChars);
+          mainText = safeSlice(chunks.join('').replace(/\\n{3,}/g, '\\n\\n').trim(), maxChars);
         }
         let selectedText = '';
-        try { selectedText = (window.getSelection()?.toString() || '').trim().slice(0, 8000); } catch (_) {}
+        try { selectedText = safeSlice((window.getSelection()?.toString() || '').trim(), 8000); } catch (_) {}
         const meta = document.querySelector('meta[name="description"], meta[property="og:description"]')?.getAttribute('content')?.trim() || '';
-        return { title: (document.title || '').trim(), url: window.location.href || '', selectedText, mainText, metaDescription: meta.slice(0, 500) };
+        return { title: toSafeText((document.title || '').trim()), url: toSafeText(window.location.href || ''), selectedText, mainText, metaDescription: safeSlice(meta, 500) };
         """
-        let raw = try? await webView.callAsyncJavaScript(
-            script,
-            arguments: ["maxChars": limit],
-            in: nil,
-            contentWorld: .defaultClient
-        )
+        var raw: Any?
+        do {
+            raw = try await webView.callAsyncJavaScript(
+                script,
+                arguments: ["maxChars": limit],
+                in: nil,
+                contentWorld: .defaultClient
+            )
+        } catch {
+            Self.mcpLogger.error("extractReadablePageContent JS error host=\(currentURL.host ?? "", privacy: .public) err=\(error.localizedDescription, privacy: .public)")
+        }
         if let dict = raw as? [String: Any] {
             let resolvedURL = (dict["url"] as? String).flatMap(URL.init(string:)) ?? currentURL
-            let rawTitle = (dict["title"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-            let selected = (dict["selectedText"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
-            let mainText = (dict["mainText"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
-            let meta = (dict["metaDescription"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
+            let rawTitle = (dict["title"] as? String).map(Self.sanitizingUTF16)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            let selected = (dict["selectedText"] as? String).map(Self.sanitizingUTF16)?.trimmingCharacters(in: .whitespacesAndNewlines)
+            let mainText = (dict["mainText"] as? String).map(Self.sanitizingUTF16)?.trimmingCharacters(in: .whitespacesAndNewlines)
+            let meta = (dict["metaDescription"] as? String).map(Self.sanitizingUTF16)?.trimmingCharacters(in: .whitespacesAndNewlines)
+            Self.mcpLogger.notice("extractReadablePageContent ok host=\(currentURL.host ?? "", privacy: .public) titleLen=\(rawTitle.count, privacy: .public) mainLen=\(mainText?.count ?? 0, privacy: .public) selLen=\(selected?.count ?? 0, privacy: .public) metaLen=\(meta?.count ?? 0, privacy: .public)")
             return SideAppPageContext(
-                title: rawTitle.isEmpty ? title : rawTitle,
+                title: rawTitle.isEmpty ? Self.sanitizingUTF16(title) : rawTitle,
                 url: resolvedURL,
                 selectedText: selected?.isEmpty == true ? nil : selected,
                 mainText: mainText?.isEmpty == true ? nil : mainText,
                 metaDescription: meta?.isEmpty == true ? nil : meta
             )
         }
+        Self.mcpLogger.notice("extractReadablePageContent falling back host=\(currentURL.host ?? "", privacy: .public) rawType=\(raw.map { String(describing: type(of: $0)) } ?? "nil", privacy: .public)")
         let fallbackText = await extractPageText(limit: limit)
+        Self.mcpLogger.notice("extractReadablePageContent fallback len=\(fallbackText?.count ?? -1, privacy: .public)")
         return SideAppPageContext(
-            title: title,
+            title: Self.sanitizingUTF16(title),
             url: currentURL,
             selectedText: nil,
             mainText: fallbackText,
             metaDescription: nil
         )
+    }
+
+    private static func sanitizingUTF16(_ string: String) -> String {
+        String(decoding: string.utf16, as: UTF16.self)
     }
 
     /// Waits until a newly initiated navigation (or same-document hash change) actually
