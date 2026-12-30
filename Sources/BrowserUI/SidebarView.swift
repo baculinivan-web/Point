@@ -142,18 +142,20 @@ struct SidebarView: View {
                     }
 
                     ScrollView {
-                        LazyVStack(alignment: .leading, spacing: 4) {
-                            FolderTree(
-                                model: model,
-                                reorderState: reorderState,
-                                parentID: nil,
-                                depth: 0
-                            )
+                        GlassEffectContainer(spacing: 0) {
+                            LazyVStack(alignment: .leading, spacing: 4) {
+                                FolderTree(
+                                    model: model,
+                                    reorderState: reorderState,
+                                    parentID: nil,
+                                    depth: 0
+                                )
 
-                            NewTabRow(model: model, reorderState: reorderState)
+                                NewTabRow(model: model, reorderState: reorderState)
+                            }
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 10)
                         }
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 10)
                     }
                     .onScrollGeometryChange(for: VerticalScrollMetrics.self) { geo in
                         VerticalScrollMetrics(
@@ -1787,11 +1789,20 @@ private struct FolderRow: View {
     @State private var draftName = ""
     @FocusState private var isRenameFocused: Bool
     @State private var dropPlacement: SidebarDropPlacement?
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.controlActiveState) private var controlActiveState
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var showsChildren = false
     @State private var visibleChildCount = 0
 
     var body: some View {
+        let surface = HorizontalTabSurfaceStyle(
+            colorScheme: colorScheme,
+            controlActiveState: controlActiveState,
+            isPrivate: model.isPrivate
+        )
+        let placement = reorderState.placement(for: .folder(folder.id)) ?? dropPlacement
+
         VStack(alignment: .leading, spacing: 3) {
             HStack(spacing: 7) {
                 Image(systemName: "chevron.right")
@@ -1852,17 +1863,18 @@ private struct FolderRow: View {
             .padding(.horizontal, 7)
             .frame(minHeight: 34)
             .background {
-                RoundedRectangle(cornerRadius: 9, style: .continuous)
-                    .fill(
-                        (reorderState.placement(for: .folder(folder.id)) ?? dropPlacement) == .inside
-                            ? Color.accentColor.opacity(0.16)
-                            : Color.primary.opacity(0.035)
-                    )
+                Color.clear
+                    .browserInteractiveGlass(cornerRadius: 10, tint: surface.activeGlassTint)
             }
             .overlay {
+                if placement == .inside {
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        .fill(Color.accentColor.opacity(0.16))
+                        .allowsHitTesting(false)
+                }
                 SidebarDropIndicator(
-                    placement: reorderState.placement(for: .folder(folder.id)) ?? dropPlacement,
-                    cornerRadius: 9
+                    placement: placement,
+                    cornerRadius: 10
                 )
             }
             .opacity(reorderState.anchorFolder?.id == folder.id ? 0 : 1)
