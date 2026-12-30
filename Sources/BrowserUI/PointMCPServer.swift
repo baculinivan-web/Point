@@ -348,7 +348,9 @@ public final class PointMCPServer {
     }
 
     private func toolJSONReply(id: Any?, payload: [String: Any]) -> PointMCPRelayReply {
-        let prettyText = serializeJSON(payload) ?? "{}"
+        guard let prettyText = serializeJSON(payload) else {
+            return toolErrorReply(id: id, message: "Failed to serialize tool response payload.")
+        }
         return successReply(id: id, result: [
             "content": [
                 ["type": "text", "text": prettyText]
@@ -385,10 +387,30 @@ public final class PointMCPServer {
     }
 
     private func serializeJSON(_ object: [String: Any]) -> String? {
-        guard JSONSerialization.isValidJSONObject(object),
-              let data = try? JSONSerialization.data(withJSONObject: object, options: [.sortedKeys])
+        guard let sanitized = Self.sanitizeJSONValue(object) as? [String: Any],
+              JSONSerialization.isValidJSONObject(sanitized),
+              let data = try? JSONSerialization.data(withJSONObject: sanitized, options: [.sortedKeys])
         else { return nil }
         return String(data: data, encoding: .utf8)
+    }
+
+    private static func sanitizeJSONValue(_ value: Any) -> Any {
+        if let string = value as? String {
+            return String(decoding: string.utf16, as: UTF16.self)
+        }
+        if let dict = value as? [String: Any] {
+            var sanitized: [String: Any] = [:]
+            sanitized.reserveCapacity(dict.count)
+            for (key, entry) in dict {
+                let safeKey = String(decoding: key.utf16, as: UTF16.self)
+                sanitized[safeKey] = sanitizeJSONValue(entry)
+            }
+            return sanitized
+        }
+        if let array = value as? [Any] {
+            return array.map(sanitizeJSONValue)
+        }
+        return value
     }
 }
 

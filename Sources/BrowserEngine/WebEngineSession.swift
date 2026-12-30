@@ -501,16 +501,26 @@ public final class WebEngineSession: NSObject {
 
     /// Extracts the readable text of the current page for the AI assistant.
     public func extractPageText(limit: Int) async -> String? {
+        let safeLimit = max(0, limit)
         let script = """
         (() => {
           const root = document.querySelector('article') ||
             document.querySelector('main') || document.body;
           if (!root) { return ''; }
-          return root.innerText.replace(/\\n{3,}/g, '\\n\\n').slice(0, \(limit));
+          const text = root.innerText.replace(/\\n{3,}/g, '\\n\\n');
+          let end = Math.min(text.length, \(safeLimit));
+          if (end > 0 && end < text.length) {
+            const code = text.charCodeAt(end - 1);
+            if (code >= 0xD800 && code <= 0xDBFF) end -= 1;
+          }
+          const sliced = text.slice(0, end);
+          return typeof sliced.toWellFormed === 'function' ? sliced.toWellFormed() : sliced;
         })()
         """
-        let value = try? await webView.evaluateJavaScript(script)
-        return value as? String
+        guard let value = try? await webView.evaluateJavaScript(script) as? String else {
+            return nil
+        }
+        return Self.sanitizingUTF16(value)
     }
 
     /// Captures the visible page as JPEG for the chat's screenshot tool.
@@ -543,6 +553,20 @@ public final class WebEngineSession: NSObject {
         else { return nil }
         let limit = min(max(maxLength, 256), 40_000)
         let script = """
+        const safeSlice = (value, max) => {
+          const str = String(value || '');
+          let end = Math.min(str.length, max);
+          if (end > 0 && end < str.length) {
+            const code = str.charCodeAt(end - 1);
+            if (code >= 0xD800 && code <= 0xDBFF) end -= 1;
+          }
+          const sliced = str.slice(0, end);
+          return typeof sliced.toWellFormed === 'function' ? sliced.toWellFormed() : sliced;
+        };
+        const toSafeText = (value) => {
+          const str = String(value || '');
+          return typeof str.toWellFormed === 'function' ? str.toWellFormed() : str;
+        };
         const EXCLUDED = new Set(['SCRIPT','STYLE','NOSCRIPT','SVG','IFRAME','TEMPLATE','HEAD','META','LINK','AUDIO','VIDEO','CANVAS']);
         const CHROME = new Set(['NAV','FOOTER','ASIDE']);
         const BLOCK = new Set(['P','DIV','SECTION','ARTICLE','MAIN','HEADER','LI','H1','H2','H3','H4','H5','H6','BLOCKQUOTE','PRE','TR','BR']);
@@ -578,12 +602,12 @@ public final class WebEngineSession: NSObject {
             if (chunks.length && chunks[chunks.length - 1] !== '\\n') { chunks.push(' '); len += 1; }
             chunks.push(t); len += t.length;
           }
-          mainText = chunks.join('').replace(/\\n{3,}/g, '\\n\\n').trim().slice(0, maxChars);
+          mainText = safeSlice(chunks.join('').replace(/\\n{3,}/g, '\\n\\n').trim(), maxChars);
         }
         let selectedText = '';
-        try { selectedText = (window.getSelection()?.toString() || '').trim().slice(0, 8000); } catch (_) {}
+        try { selectedText = safeSlice((window.getSelection()?.toString() || '').trim(), 8000); } catch (_) {}
         const meta = document.querySelector('meta[name="description"], meta[property="og:description"]')?.getAttribute('content')?.trim() || '';
-        return { title: (document.title || '').trim(), url: window.location.href || '', selectedText, mainText, metaDescription: meta.slice(0, 500) };
+        return { title: toSafeText((document.title || '').trim()), url: toSafeText(window.location.href || ''), selectedText, mainText, metaDescription: safeSlice(meta, 500) };
         """
         let raw = try? await webView.callAsyncJavaScript(
             script,
@@ -593,12 +617,12 @@ public final class WebEngineSession: NSObject {
         )
         if let dict = raw as? [String: Any] {
             let resolvedURL = (dict["url"] as? String).flatMap(URL.init(string:)) ?? currentURL
-            let rawTitle = (dict["title"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-            let selected = (dict["selectedText"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
-            let mainText = (dict["mainText"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
-            let meta = (dict["metaDescription"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
+            let rawTitle = (dict["title"] as? String).map(Self.sanitizingUTF16)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            let selected = (dict["selectedText"] as? String).map(Self.sanitizingUTF16)?.trimmingCharacters(in: .whitespacesAndNewlines)
+            let mainText = (dict["mainText"] as? String).map(Self.sanitizingUTF16)?.trimmingCharacters(in: .whitespacesAndNewlines)
+            let meta = (dict["metaDescription"] as? String).map(Self.sanitizingUTF16)?.trimmingCharacters(in: .whitespacesAndNewlines)
             return SideAppPageContext(
-                title: rawTitle.isEmpty ? title : rawTitle,
+                title: rawTitle.isEmpty ? Self.sanitizingUTF16(title) : rawTitle,
                 url: resolvedURL,
                 selectedText: selected?.isEmpty == true ? nil : selected,
                 mainText: mainText?.isEmpty == true ? nil : mainText,
@@ -607,12 +631,16 @@ public final class WebEngineSession: NSObject {
         }
         let fallbackText = await extractPageText(limit: limit)
         return SideAppPageContext(
-            title: title,
+            title: Self.sanitizingUTF16(title),
             url: currentURL,
             selectedText: nil,
             mainText: fallbackText,
             metaDescription: nil
         )
+    }
+
+    private static func sanitizingUTF16(_ string: String) -> String {
+        String(decoding: string.utf16, as: UTF16.self)
     }
 
     /// Waits until a newly initiated navigation (or same-document hash change) actually

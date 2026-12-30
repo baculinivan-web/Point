@@ -139,6 +139,37 @@ struct PointMCPServerTests {
         #expect(pasteboard.string(forType: .string) == secondURL.absoluteString)
     }
 
+    @Test("Sanitizes unpaired UTF-16 surrogates instead of returning empty JSON object")
+    func sanitizesUnpairedSurrogatesInToolResponses() async throws {
+        let model = makeStandardModel()
+        defer { model.closeAllEngines() }
+
+        let activeTab = try #require(model.activeTab)
+        let index = try #require(model.tabs.firstIndex(where: { $0.id == activeTab.id }))
+        let loneTitle = NSString(characters: [0x0041, 0xD83D, 0x0042], length: 3) as String
+        model.tabs[index].title = loneTitle
+
+        let server = PointMCPServer()
+        let activeReply = await callTool(server, model: model, name: "get_active_tab", arguments: [:])
+        let activePayload = try decodeToolPayload(activeReply.body)
+        let serializedTab = try #require(activePayload["active_tab"] as? [String: Any])
+        #expect(!serializedTab.isEmpty)
+        #expect((serializedTab["title"] as? String)?.contains("A") == true)
+        #expect((serializedTab["title"] as? String)?.contains("B") == true)
+
+        // Verify read_tab_content also sanitizes tab title fallback (e.g. when unloaded) without returning "{}".
+        model.tabs[index].engine?.invalidate()
+        model.tabs[index].engine = nil
+        let readReply = await callTool(server, model: model, name: "read_tab_content", arguments: [
+            "tab_id": activeTab.id.rawValue.uuidString
+        ])
+        let readPayload = try decodeToolPayload(readReply.body)
+        #expect(readPayload["tab_id"] as? String == activeTab.id.rawValue.uuidString)
+        #expect(readPayload["status"] as? String == "unloaded")
+        #expect((readPayload["title"] as? String)?.contains("A") == true)
+        #expect((readPayload["title"] as? String)?.contains("B") == true)
+    }
+
     private func makeStandardModel() -> BrowserWindowModel {
         let model = BrowserWindowModel(
             repository: InMemorySessionRepository(),
