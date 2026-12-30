@@ -14,6 +14,7 @@ extension FocusedValues {
 
 public struct BrowserCommands: Commands {
     @FocusedValue(\.browserWindowModel) private var model
+    @AppStorage(BrowserTheme.defaultsKey) private var storedTheme = BrowserTheme.Mode.glass.rawValue
 
     public init() {}
 
@@ -119,10 +120,12 @@ public struct BrowserCommands: Commands {
             Button {
                 model?.toggleGlassWindowFrame()
             } label: {
+                let usesGlass = BrowserTheme(storedMode: storedTheme).usesGlass
+                let title = BrowserLocalization.string(usesGlass ? "glass_window_frame" : "flat_window_frame")
                 if model?.showsGlassWindowFrame == true {
-                    Label(BrowserLocalization.string("glass_window_frame"), systemImage: "checkmark")
+                    Label(title, systemImage: "checkmark")
                 } else {
-                    Text(BrowserLocalization.string("glass_window_frame"))
+                    Text(title)
                 }
             }
             .disabled(model == nil)

@@ -1,52 +1,22 @@
 import SwiftUI
 
-struct BrowserGlassSurface: ViewModifier {
+private struct BrowserGlassSurface<SurfaceShape: InsettableShape>: ViewModifier {
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
-    let cornerRadius: CGFloat
+    @Environment(\.browserTheme) private var theme
+    let shape: SurfaceShape
+    var tint: Color?
+    var isInteractive = false
+    var isClear = false
 
     func body(content: Content) -> some View {
-        if reduceTransparency {
+        if !theme.usesGlass {
             content
-                .background(Color(nsColor: .windowBackgroundColor))
-                .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
-                .overlay {
-                    RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                        .stroke(.separator, lineWidth: 1)
+                .background {
+                    shape.fill(isInteractive ? theme.raisedSurface : Color(nsColor: theme.windowBackground))
+                        .overlay { shape.fill(tint ?? .clear) }
                 }
-        } else if #available(macOS 26, *) {
-            content
-                .glassEffect(.regular, in: .rect(cornerRadius: cornerRadius))
-        } else {
-            content
-                .background(.ultraThinMaterial)
-                .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
-        }
-    }
-}
-
-/// Tinted Liquid Glass, used where the surface should read as a pane of glass
-/// over the desktop rather than an opaque panel.
-struct BrowserTintedGlass: ViewModifier {
-    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
-    let cornerRadius: CGFloat
-    let tint: Color?
-    let isInteractive: Bool
-    let isClear: Bool
-
-    init(
-        cornerRadius: CGFloat = 0,
-        tint: Color? = nil,
-        isInteractive: Bool = false,
-        isClear: Bool = false
-    ) {
-        self.cornerRadius = cornerRadius
-        self.tint = tint
-        self.isInteractive = isInteractive
-        self.isClear = isClear
-    }
-
-    func body(content: Content) -> some View {
-        if reduceTransparency {
+                .clipShape(shape)
+        } else if reduceTransparency {
             content
                 .background(Color(nsColor: .windowBackgroundColor))
                 .clipShape(shape)
@@ -60,10 +30,6 @@ struct BrowserTintedGlass: ViewModifier {
         }
     }
 
-    private var shape: RoundedRectangle {
-        RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-    }
-
     @available(macOS 26, *)
     private var glass: Glass {
         let style: Glass = isClear ? .clear : .regular
@@ -72,9 +38,28 @@ struct BrowserTintedGlass: ViewModifier {
     }
 }
 
+private struct BrowserGlassButtonStyle: ViewModifier {
+    @Environment(\.browserTheme) private var theme
+    let prominent: Bool
+
+    func body(content: Content) -> some View {
+        if theme.usesGlass {
+            if prominent {
+                content.buttonStyle(.glassProminent)
+            } else {
+                content.buttonStyle(.glass)
+            }
+        } else if prominent {
+            content.buttonStyle(.borderedProminent)
+        } else {
+            content.buttonStyle(.bordered)
+        }
+    }
+}
+
 extension View {
     func browserGlassSurface(cornerRadius: CGFloat = 20) -> some View {
-        modifier(BrowserGlassSurface(cornerRadius: cornerRadius))
+        modifier(BrowserGlassSurface(shape: RoundedRectangle(cornerRadius: cornerRadius)))
     }
 
     func browserTintedGlass(
@@ -83,28 +68,34 @@ extension View {
         isInteractive: Bool = false
     ) -> some View {
         modifier(
-            BrowserTintedGlass(
-                cornerRadius: cornerRadius,
+            BrowserGlassSurface(
+                shape: RoundedRectangle(cornerRadius: cornerRadius),
                 tint: tint,
                 isInteractive: isInteractive
             )
         )
     }
 
-    /// Native macOS 26 Liquid Glass surface for active tabs, pinned cards,
-    /// and address fields without manual fake borders or shadows.
     func browserInteractiveGlass(
         cornerRadius: CGFloat = 10,
         tint: Color? = nil,
         isClear: Bool = false
     ) -> some View {
         modifier(
-            BrowserTintedGlass(
-                cornerRadius: cornerRadius,
+            BrowserGlassSurface(
+                shape: RoundedRectangle(cornerRadius: cornerRadius),
                 tint: tint,
                 isInteractive: true,
                 isClear: isClear
             )
         )
+    }
+
+    func browserGlassCircle() -> some View {
+        modifier(BrowserGlassSurface(shape: Circle(), isInteractive: true))
+    }
+
+    func browserGlassButtonStyle(prominent: Bool = false) -> some View {
+        modifier(BrowserGlassButtonStyle(prominent: prominent))
     }
 }

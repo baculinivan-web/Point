@@ -216,14 +216,14 @@ struct SideAppSignInBannerView: View {
         .background {
             if isFramed {
                 RoundedRectangle(cornerRadius: GlassWindowFrameLayout.pageCornerRadius, style: .continuous)
-                    .fill(.thinMaterial)
+                    .fill(BrowserMaterial(.thinMaterial))
                     .overlay(
                         RoundedRectangle(cornerRadius: GlassWindowFrameLayout.pageCornerRadius, style: .continuous)
                             .strokeBorder(Color.primary.opacity(0.08), lineWidth: 0.5)
                     )
             } else {
                 Rectangle()
-                    .fill(.regularMaterial)
+                    .fill(BrowserMaterial(.regularMaterial))
                     .overlay(alignment: .bottom) {
                         Rectangle()
                             .fill(.separator.opacity(0.6))

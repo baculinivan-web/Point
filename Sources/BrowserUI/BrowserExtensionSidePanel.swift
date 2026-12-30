@@ -76,7 +76,7 @@ struct ChromeWebStoreInstallBanner: View {
                         .buttonStyle(.plain).help(BrowserLocalization.string("close"))
                 }
                 .padding(14)
-                .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14))
+                .background(BrowserMaterial(.regularMaterial), in: RoundedRectangle(cornerRadius: 14))
                 .overlay(RoundedRectangle(cornerRadius: 14).stroke(.separator.opacity(0.5)))
                 .padding(14)
             }

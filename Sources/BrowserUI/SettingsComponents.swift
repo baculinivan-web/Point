@@ -4,7 +4,7 @@ import SwiftUI
 /// Search the same localized labels and descriptions that appear in each group.
 enum SettingsTopic: CaseIterable {
     case browser, blocking, updates, tour
-    case tabs, frame, backdrop
+    case theme, tabs, frame, backdrop
     case sideApp, integration
     case saver, limit
     case install, installed
@@ -12,7 +12,7 @@ enum SettingsTopic: CaseIterable {
     var section: BrowserSettingsSection {
         switch self {
         case .browser, .blocking, .updates, .tour: .general
-        case .tabs, .frame, .backdrop: .appearance
+        case .theme, .tabs, .frame, .backdrop: .appearance
         case .sideApp, .integration: .sideApp
         case .saver, .limit: .performance
         case .install, .installed: .extensions
@@ -25,10 +25,14 @@ enum SettingsTopic: CaseIterable {
         case .blocking: ["adblock_section", "adblock_enabled", "adblock_detail"]
         case .updates: ["updates", "updates_detail", "check_for_updates"]
         case .tour: ["onboarding_section_title", "onboarding_section_detail"]
+        case .theme: ["browser_theme", "browser_theme_color", "browser_theme_white", "browser_theme_black"]
+            + BrowserTheme.Mode.allCases.map(\.titleKey)
         case .tabs: ["tab_bar_section", "tab_bar_vertical", "tab_bar_vertical_detail", "tab_bar_horizontal_standard_detail",
                      "tab_bar_horizontal_minimal_detail", "tab_bar_horizontal_standard", "tab_bar_horizontal_minimal"]
-        case .frame: ["glass_window_frame", "glass_frame_with_hidden_sidebar", "glass_window_frame_detail"]
-        case .backdrop: ["fullscreen_panels", "fullscreen_panels_detail", "fullscreen_panel_backdrop_picker",
+        case .frame: ["glass_window_frame", "glass_frame_with_hidden_sidebar", "glass_window_frame_detail",
+                      "flat_window_frame", "flat_window_frame_detail"]
+        case .backdrop: ["fullscreen_panels", "fullscreen_panels_detail", "fullscreen_panels_glass_only",
+                         "fullscreen_panel_backdrop_picker",
                          "fullscreen_panel_custom_start", "fullscreen_panel_custom_end"]
         case .sideApp: ["side_app_selected_section", "side_apps_presets", "side_apps_custom_url", "side_app_single_hint"]
         case .integration: ["mcp_section_title", "mcp_section_detail", "mcp_enable_toggle", "mcp_advanced_relay", "mcp_copy_url"]
