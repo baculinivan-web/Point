@@ -141,7 +141,7 @@ struct SidebarView: View {
                         .padding(.bottom, 5)
                     }
 
-                    ScrollView {
+                    ScrollView(showsIndicators: false) {
                         LazyVStack(alignment: .leading, spacing: 4) {
                             FolderTree(
                                 model: model,
