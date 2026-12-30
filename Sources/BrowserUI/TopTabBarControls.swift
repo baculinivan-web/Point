@@ -175,8 +175,9 @@ struct HorizontalOmniboxBar: View {
 
                 Spacer(minLength: 4)
 
-                if !isHovering || model.activeTab?.url == nil {
-                    Text("⌘L")
+                if !isHovering || model.activeTab?.url == nil,
+                   let binding = BrowserShortcutPreferences.shared.preferredBinding(for: .address) {
+                    Text(binding.display)
                         .font(.system(size: 10, weight: .medium))
                         .foregroundStyle(.tertiary)
                         .padding(.horizontal, 5)

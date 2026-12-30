@@ -182,9 +182,8 @@ struct SideAppToolbarButton: View {
                 .contentShape(Rectangle())
         }
         .buttonStyle(SidebarControlStyle())
-        .help(BrowserLocalization.string(
-            "side_app_toggle_named_shortcut",
-            model.sideApp.displayTitle
+        .help(BrowserShortcutPreferences.shared.hint(
+            BrowserLocalization.string("side_app_toggle_named", model.sideApp.displayTitle), for: .sideApp
         ))
         .accessibilityLabel(BrowserLocalization.string("side_apps_toggle"))
         .accessibilityAddTraits(model.isSideAppPanelOpen ? .isSelected : [])
@@ -211,7 +210,9 @@ struct DownloadsToolbarButton: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(SidebarControlStyle())
-        .help(BrowserLocalization.string("downloads_shortcut"))
+        .help(BrowserShortcutPreferences.shared.hint(
+            BrowserLocalization.string("downloads"), for: .downloads
+        ))
         .accessibilityLabel(BrowserLocalization.string("downloads"))
         .popover(
             isPresented: Binding(

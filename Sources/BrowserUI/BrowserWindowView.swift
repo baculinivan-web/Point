@@ -241,7 +241,7 @@ public struct BrowserWindowView: View {
             )
 
             if let message = model.toastMessage {
-                CopyToast(message: message)
+                BrowserToast(message: message, symbol: model.toastSymbol)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
                     .padding(.top, pinnedTopInset + (isFullScreen ? 24 : 14))
                     .transition(.opacity.combined(with: .move(edge: .top)))
@@ -945,11 +945,12 @@ private struct LeadingRoundedRectangle: Shape {
     }
 }
 
-private struct CopyToast: View {
+private struct BrowserToast: View {
     let message: String
+    let symbol: String
 
     var body: some View {
-        Label(message, systemImage: "checkmark.circle.fill")
+        Label(message, systemImage: symbol)
             .font(.callout.weight(.semibold))
             .padding(.horizontal, 14)
             .frame(height: 38)

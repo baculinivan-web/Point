@@ -327,6 +327,7 @@ public final class BrowserWindowModel: WebEngineEventSink {
     public private(set) var didRestorePersistedSession = false
     public var renamingFolderID: TabFolderID?
     public let tabBarPreferences: BrowserTabBarPreferences
+    let shortcutRecorder = BrowserShortcutRecorder()
     public var sidebarMode: SidebarMode = .pinned
     public var isSidebarVisible = true
     public var topBarMode: SidebarMode = .pinned
@@ -365,6 +366,7 @@ public final class BrowserWindowModel: WebEngineEventSink {
     public private(set) var isClearingBrowsingData = false
     public var clearBrowsingDataStatus: String?
     public private(set) var toastMessage: String?
+    private(set) var toastSymbol = "checkmark.circle.fill"
     public private(set) var bookmarkSaveAnimation: BookmarkSaveAnimation?
     public private(set) var showsMemoryUsage: Bool
     @ObservationIgnored public let memoryStatus = BrowserMemoryStatus()
@@ -3344,8 +3346,9 @@ public final class BrowserWindowModel: WebEngineEventSink {
         navigate(to: url)
     }
 
-    func showToast(_ message: String) {
+    func showToast(_ message: String, symbol: String = "checkmark.circle.fill") {
         toastDismissTask?.cancel()
+        toastSymbol = symbol
         toastMessage = message
         toastDismissTask = Task { @MainActor [weak self] in
             try? await Task.sleep(for: .seconds(2))

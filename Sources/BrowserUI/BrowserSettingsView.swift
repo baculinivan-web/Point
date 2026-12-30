@@ -7,6 +7,7 @@ public enum BrowserSettingsSection: String, CaseIterable, Identifiable {
     case general
     case appearance
     case sideApp
+    case shortcuts
     case performance
     case extensions
 
@@ -16,12 +17,22 @@ public enum BrowserSettingsSection: String, CaseIterable, Identifiable {
         BrowserLocalization.string("settings_section_\(rawValue)")
     }
 
+    var shortTitle: String {
+        switch self {
+        case .appearance, .shortcuts, .performance:
+            BrowserLocalization.string("settings_tab_\(rawValue)")
+        default:
+            title
+        }
+    }
+
     var symbol: String {
         switch self {
         case .general: "gearshape"
         case .appearance: "paintpalette"
         case .sideApp: "sidebar.right"
-        case .performance: "memorychip"
+        case .shortcuts: "keyboard"
+        case .performance: "speedometer"
         case .extensions: "puzzlepiece.extension"
         }
     }
@@ -92,6 +103,9 @@ public struct BrowserSettingsView: View {
                         if topics.contains(.sideApp) || topics.contains(.integration) {
                             SideAppSettingsView(model: model, topics: topics)
                         }
+                        if topics.contains(.shortcuts) {
+                            BrowserShortcutsSettingsView(query: search, recorder: model.shortcutRecorder)
+                        }
                         performanceSettings(topics)
                         if topics.contains(.install) || topics.contains(.installed) {
                             BrowserExtensionsSettingsView(model: model, topics: topics)
@@ -112,6 +126,9 @@ public struct BrowserSettingsView: View {
         .textFieldStyle(.roundedBorder)
         .background(Color(nsColor: theme.usesGlass ? .windowBackgroundColor : theme.windowBackground))
         .onChange(of: selection) { search = "" }
+        .onChange(of: searchFocused) {
+            if searchFocused { model.shortcutRecorder.cancel() }
+        }
         .onExitCommand {
             if !search.isEmpty { search = "" }
             else { model.dismissSettings() }
@@ -157,7 +174,10 @@ public struct BrowserSettingsView: View {
             Spacer(minLength: 0)
             HStack(spacing: 7) {
                 Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
-                TextField(BrowserLocalization.string("settings_search"), text: $search)
+                TextField(
+                    BrowserLocalization.string(selection == .shortcuts ? "shortcut_search" : "settings_search"),
+                    text: $search
+                )
                     .textFieldStyle(.plain)
                     .focused($searchFocused)
                 if !search.isEmpty {
@@ -190,39 +210,38 @@ public struct BrowserSettingsView: View {
 
     private var navigation: some View {
         ViewThatFits(in: .horizontal) {
-            HStack(spacing: 2) {
-                ForEach(BrowserSettingsSection.allCases) { section in
-                    let selected = section == selection && !isSearching
-                    Button {
-                        navigate(to: section)
-                    } label: {
-                        HStack(spacing: 6) {
-                            Image(systemName: section.symbol)
-                            Text(section.title)
-                        }
-                        .font(.system(size: 13, weight: .medium))
-                        .foregroundStyle(selected ? Color.accentColor : .secondary)
-                        .padding(.horizontal, 12)
-                        .frame(height: 34)
-                        .background(selected ? Color.accentColor.opacity(0.12) : .clear, in: .capsule)
-                        .contentShape(.capsule)
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityAddTraits(selected ? .isSelected : [])
-                }
-            }
-            .fixedSize()
-            Menu {
-                ForEach(BrowserSettingsSection.allCases) { section in
-                    Button(section.title, systemImage: section.symbol) { navigate(to: section) }
-                }
-            } label: {
-                Label(isSearching ? BrowserLocalization.string("settings_title") : selection.title,
-                      systemImage: selection.symbol)
-            }
-            .controlSize(.large)
+            settingsTabRow(horizontalPadding: 8) { Text($0.title) }
+            settingsTabRow(horizontalPadding: 5) { Text($0.shortTitle) }
+            settingsTabRow(horizontalPadding: 7) { Image(systemName: $0.symbol) }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func settingsTabRow<Label: View>(
+        horizontalPadding: CGFloat, @ViewBuilder label: @escaping (BrowserSettingsSection) -> Label
+    ) -> some View {
+        HStack(spacing: 3) {
+            ForEach(BrowserSettingsSection.allCases) { section in
+                let selected = section == selection && !isSearching
+                Button {
+                    navigate(to: section)
+                } label: {
+                    label(section)
+                        .font(.system(size: 13, weight: .medium))
+                        .lineLimit(1)
+                        .foregroundStyle(selected ? Color.accentColor : .secondary)
+                        .padding(.horizontal, horizontalPadding)
+                        .frame(minHeight: 34)
+                        .background(selected ? Color.accentColor.opacity(0.12) : .clear, in: .capsule)
+                        .contentShape(.capsule)
+                }
+                .buttonStyle(.plain)
+                .help(section.title)
+                .accessibilityLabel(section.title)
+                .accessibilityAddTraits(selected ? .isSelected : [])
+            }
+        }
+        .fixedSize(horizontal: true, vertical: false)
     }
 
     private func navigate(to section: BrowserSettingsSection) {
