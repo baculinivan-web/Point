@@ -11,6 +11,11 @@
 <p align="center"><sub>macOS 26 or later · Apple silicon</sub></p>
 
 <p align="center">
+  <a href="https://github.com/baculinivan-web/Point/releases/latest"><img src="https://img.shields.io/github/v/release/baculinivan-web/Point?label=release&amp;color=3167b5" alt="Latest Point release"></a>
+  <a href="https://github.com/baculinivan-web/Point/releases"><img src="https://img.shields.io/github/downloads/baculinivan-web/Point/total?label=release%20downloads&amp;color=3167b5" alt="Total GitHub release asset downloads" title="Downloads of all GitHub release assets"></a>
+</p>
+
+<p align="center">
   <img src="docs/images/point-overview.webp" width="720" alt="Point on a MacBook, with a translucent sidebar showing pinned sites, tab folders, and open pages.">
 </p>
 
@@ -27,5 +32,7 @@ Open `Point.dmg`, drag Point into Applications, and launch it from there. Press 
 ## For developers
 
 Point is built with SwiftUI and WebKit. Run `make run` to build and launch the app, or `make test` to run the tests.
+
+[![146 Swift tests in the v0.5.6 release](https://img.shields.io/badge/v0.5.6%20tests-146-3167b5)](https://github.com/baculinivan-web/Point/releases/tag/v0.5.6#verification)
 
 [Technical documentation](docs/TECHNICAL_DOCUMENTATION.md) · [Product vision](docs/PRODUCT_VISION.md) · [Ad-block filter sources and licenses](Sources/BrowserEngine/Resources/AdBlock)
