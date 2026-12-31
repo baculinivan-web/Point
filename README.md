@@ -1,6 +1,4 @@
-<h1 align="center">Point</h1>
-
-<p align="center"><strong>Get the <img src="docs/images/chrome-wordmark.svg" width="58" height="14" alt="chrome"> out of the way</strong></p>
+<h1 align="center">Point · Get the <img src="docs/images/chrome-wordmark.svg" width="116" height="28" alt="chrome"> out of the way</h1>
 
 <p align="center">A native Mac browser with a sidebar that gets out of the way.</p>
 
