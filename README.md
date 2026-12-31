@@ -1,6 +1,6 @@
 <h1 align="center">Point</h1>
 
-<p align="center"><strong>Look at the web, not your browser.</strong></p>
+<p align="center"><strong>Get the <img src="docs/images/chrome-wordmark.svg" width="58" height="14" alt="chrome"> out of the way</strong></p>
 
 <p align="center">A native Mac browser with a sidebar that gets out of the way.</p>
 
@@ -24,7 +24,7 @@
 
 ## Get started
 
-Open `Point.dmg`, drag Point into Applications, and launch it from there. Press <kbd>⌘</kbd> <kbd>L</kbd> to search the web, jump to an open tab, or find a page in your history.
+Open `Point.dmg`, drag Point into Applications, and launch it from there. Press <kbd>⌘</kbd> <kbd>T</kbd> to start a new tab, then enter a URL or search the web.
 
 ## For developers
 
