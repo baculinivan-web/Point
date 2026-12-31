@@ -8,9 +8,9 @@
   · <a href="https://github.com/baculinivan-web/Point/releases">What’s new</a>
 </p>
 
-<p align="center"><sub>macOS 26 or later · Apple silicon</sub></p>
-
 <p align="center">
+  <img src="https://img.shields.io/badge/macOS-26%2B-3167b5" alt="macOS 26 or later">
+  <img src="https://img.shields.io/badge/Apple%20silicon-3167b5" alt="Apple silicon">
   <a href="https://github.com/baculinivan-web/Point/releases/latest"><img src="https://img.shields.io/github/v/release/baculinivan-web/Point?label=release&amp;color=3167b5" alt="Latest Point release"></a>
   <a href="https://github.com/baculinivan-web/Point/releases"><img src="https://img.shields.io/github/downloads/baculinivan-web/Point/total?label=release%20downloads&amp;color=3167b5" alt="Total GitHub release asset downloads" title="Downloads of all GitHub release assets"></a>
 </p>
